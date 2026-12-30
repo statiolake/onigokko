@@ -75,11 +75,13 @@
   <div id="stage">
     <canvas id="screen" aria-label="ゲーム画面"></canvas>
     <div id="hud">
+      <div id="frozen" hidden><p>動けない！ <span id="frozen-left"></span></p></div>
       <p id="countdown"></p>
       <p id="shout"></p>
       <p id="scan"></p>
       <div id="corner"><p id="watching"></p></div>
       <div id="choice" class="window" hidden><p id="choice-title"></p><div id="choice-list"></div><p id="choice-detail"></p></div>
+      <canvas id="atlas" aria-label="全体マップ" hidden></canvas>
       <div id="say" class="window" hidden><p id="say-text"></p></div>
     </div>
     <div id="result" hidden>
@@ -93,10 +95,10 @@
     <div id="pad" aria-label="移動"><i></i></div>
     <div id="buttons">
       <button type="button" data-signal="skill">スキル</button><button type="button" data-signal="scan">スキャナー</button>
-      <button type="button" data-signal="cancel">アイテム<br>もどる</button><button type="button" data-signal="ok" class="primary">決定</button>
+      <button type="button" data-signal="cancel">メニュー<br>もどる</button><button type="button" data-signal="ok" class="primary">決定</button>
     </div>
   </div>
-  <p id="keys">矢印：移動　Z：決定　X：アイテム・もどる　H / V：スキル　S：スキャナー</p>
+  <p id="keys">矢印：移動　Z：決定　Esc：メニュー・もどる</p>
 </main>
 
 <footer><button type="button" id="help-open">遊び方</button><button type="button" id="mute"></button><button type="button" id="credits-open">クレジット</button></footer>
@@ -105,11 +107,13 @@
   <h2>遊び方</h2>
   <p>追う側は20秒たつと動きだし、相手に触れるとつかまえます。逃げる側は、全員つかまる前に制限時間まで逃げきれば勝ち。</p>
   <dl>
+    <dt>メニュー（Esc）</dt><dd>全体マップ、アイテム、スキル、スキャナーを使えます。右端の文字は、直接使うためのキーです。</dd>
+    <dt>観戦</dt><dd>ロビーで役を「観戦」にすると、試合に出ずに見られます。Zで見る相手を切り替えます。</dd>
     <dt>移動</dt><dd>矢印キー。扉や道の端を踏むと別のマップへ。船は船頭に、段差はZで。</dd>
-    <dt>ハイディング（H・逃げる側）</dt><dd>30秒だけ透けて、スキャンにも映らなくなります。少し遅くなり、終わってから20秒は使えません。</dd>
+    <dt>ハイディング（H・逃げる側）</dt><dd>30秒だけ体が薄くなり、スキャンに映らなくなります。目の前にいれば、相手にもうっすら見えます。少し遅くなり、終わってから20秒は使えません。</dd>
     <dt>ダッシュ（V・追う側）</dt><dd>15秒だけ速く走れます。終わってから20秒は使えません。</dd>
     <dt>スキャナー（S）</dt><dd>2分ごとに、全員のいるマップが記録されます。</dd>
-    <dt>アイテム（X）</dt><dd>足止め、前回の位置へのワープ、ドローンなど。使うと減ります。</dd>
+    <dt>アイテム（I）</dt><dd>足止め、前回の位置へのワープ、ドローンなど。使うと減ります。</dd>
   </dl>
   <button class="primary">閉じる</button>
 </form></dialog>

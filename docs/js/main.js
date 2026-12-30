@@ -3,11 +3,12 @@ import { World } from "./world.js";
 import { Nav } from "./nav.js";
 import { Room } from "./room.js";
 import { Renderer, loadImage } from "./render.js";
+import { Atlas } from "./atlas.js";
 import { Ui } from "./ui.js";
 import { Play } from "./play.js";
 import { Input } from "./input.js";
 import { LEVELS } from "./ai.js";
-import { MAX_PLAYERS, ROLE } from "./rules.js";
+import { MAX_PLAYERS, ROLE, SEAT } from "./rules.js";
 import { answerInvite, createInvite, decode, loopback } from "./net.js";
 import { playBgm, playSe, setMuted } from "./audio.js";
 
@@ -33,7 +34,7 @@ const load = async (path) => {
 };
 const [data, tiles, chars] = await Promise.all([load("assets/world.json"), loadImage("assets/tiles.png"), loadImage("assets/chars.png"), document.fonts.load("12px PixelMplus12", "鬼")]);
 const world = new World(data);
-const renderer = new Renderer($("screen"), world, tiles, chars), ui = new Ui();
+const renderer = new Renderer($("screen"), world, tiles, chars), atlas = new Atlas($("atlas"), world, tiles), ui = new Ui();
 let link = null, room = null, you = null, lobby = null, play = null;
 
 const input = new Input((key) => play?.press(key));
@@ -61,7 +62,7 @@ function receive(msg) {
     case "lobby": lobby = msg; if (!play) { show("lobby"); drawLobby(); } return;
     case "note": return ui.note(msg.text);
     case "start":
-      play = new Play({ world, renderer, ui, input, link, start: msg });
+      play = new Play({ world, renderer, atlas, ui, input, link, start: msg, quit: room && (() => room.toLobby()) });
       $("result").hidden = true;
       show("game");
       return;
@@ -162,11 +163,11 @@ function drawLobby() {
   const isHost = room !== null, { members, settings } = lobby;
   document.body.classList.toggle("is-host", isHost);
   $("members").replaceChildren(...members.map((m) => {
-    const role = el("select", { disabled: !isHost, ariaLabel: `${m.name}の役`, onchange: (e) => room.setRole(m.id, e.target.value) }, ...options(Object.entries(ROLE), m.role));
+    const role = el("select", { disabled: !isHost, ariaLabel: `${m.name}の役`, onchange: (e) => room.setRole(m.id, e.target.value) }, ...options(Object.entries(m.cpu ? ROLE : SEAT), m.role));
     role.dataset.role = m.role;
     const row = el("li", { className: m.id === you ? "me" : "" },
       m.chara === null ? el("span", { className: "nobody", textContent: "？" }) : portrait(m.chara),
-      el("span", { className: "who" }, el("b", { textContent: m.name || "接続中…" }), el("small", { textContent: m.cpu ? LEVELS[m.cpu].name : m.id === you ? "あなた" : m.chara === null ? "キャラクターを選んでいます" : "" })), role);
+      el("span", { className: "who" }, el("b", { textContent: m.name || "接続中…" }), el("small", { textContent: m.cpu ? LEVELS[m.cpu].name : m.id === you ? "あなた" : m.chara === null && ROLE[m.role] ? "キャラクターを選んでいます" : "" })), role);
     if (isHost && m.cpu) row.append(el("button", { type: "button", className: "remove", textContent: "外す", ariaLabel: `${m.name}を外す`, onclick: () => room.removeCpu(m.id) }));
     return row;
   }));
@@ -181,8 +182,9 @@ function drawLobby() {
   for (const id of ["limit", "caught"]) $(id).disabled = !isHost;
   const mine = members.find((m) => m.id === you), full = members.length >= MAX_PLAYERS;
   $("cpu-add").disabled = $("invite-make").disabled = full;
-  $("start").disabled = mine?.chara == null;
-  $("lobby-hint").textContent = mine?.chara == null ? "キャラクターを選んでください。" : isHost ? "" : "ホストが始めるのを待っています。";
+  const choosing = mine && ROLE[mine.role] && mine.chara === null;
+  $("start").disabled = !mine || choosing;
+  $("lobby-hint").textContent = choosing ? "キャラクターを選んでください。" : isHost ? "" : "ホストが始めるのを待っています。";
 }
 $("cpu-level").append(...options(Object.entries(LEVELS).map(([k, v]) => [k, v.name]), "normal"));
 $("cpu-add").onclick = () => room.addCpu($("cpu-level").value);

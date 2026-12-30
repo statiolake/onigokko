@@ -1,6 +1,6 @@
 // 試合中の 1 人ぶんの画面と操作。自分の移動はここで決め、ホストへ位置を知らせる。
 import { DIRS, FERRY_WAIT, FLOORS, World, dirOf, elevatorExit, elevatorWait } from "./world.js";
-import { HEAD_START, ITEMS, ROLE, SPEED } from "./rules.js";
+import { DASH, HEAD_START, HIDE, ITEMS, READY, ROLE, SPEED } from "./rules.js";
 import { playBgm, playSe } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
@@ -14,8 +14,8 @@ const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${M
 const placed = (e) => ({ ...e, source: e, wait: Math.random() * 1000, ...(e.at && { x: e.at[0], y: e.at[1], d: e.dir ?? 2 }) });
 
 export class Play {
-  constructor({ world, renderer, ui, input, link, start }) {
-    Object.assign(this, { world, renderer, ui, input, link, settings: start.settings, id: start.you });
+  constructor({ world, renderer, atlas, ui, input, link, start, quit = null }) {
+    Object.assign(this, { world, renderer, atlas, ui, input, link, quit, settings: start.settings, id: start.you });
     this.roster = new Map(start.players.map((p) => [p.id, { ...p, scan: null }]));
     this.others = new Map(); // id -> 表示中の位置
     this.states = new Map(); // id -> 最後に届いた状態
@@ -25,18 +25,21 @@ export class Play {
     this.busy = false; // スクリプトか窓が操作を止めている
     this.run = 0; // 強制移動や試合終了で、途中のスクリプトを捨てるための番号
     this.talked = new Map(); // 段階のある会話の進み具合
-    this.t = 0; this.next = 0; this.seq = 0; this.sentAt = 0; this.flash = 0; this.scannedAt = -Infinity; this.started = false; this.over = false; this.watch = 0;
+    this.t = -READY; this.next = 0; this.seq = 0; this.sentAt = 0; this.flash = 0; this.scannedAt = -Infinity; this.phase = ""; this.over = false; this.watch = 0;
     ui.clear(); ui.clearNotes();
     $("shout").textContent = "";
-    const { role } = start.players.find((p) => p.id === start.you);
-    ui.note(`あなたは「${ROLE[role]}」役です`);
+    const mine = this.roster.get(this.id);
+    this.watcher = !mine; // 試合に出ず、見ているだけ
+    if (mine) return ui.note(`あなたは「${ROLE[mine.role]}」役です`);
+    this.me = { role: "watcher", caught: true, items: {}, frozenUntil: 0, pointer: null };
+    this.#enter(...world.starts.runner);
   }
 
   // ---- ホストからの連絡 ----
   receive(msg) {
     switch (msg.type) {
       case "snap": return this.#snap(msg);
-      case "me": this.me = msg; return;
+      case "me": return this.#update(msg);
       case "place": return this.#place(msg);
       case "scan": this.roster.get(msg.id).scan = msg.scan; return;
       case "scanned": playSe("scan"); this.scannedAt = this.t; return;
@@ -48,14 +51,15 @@ export class Play {
     }
   }
 
+  #update(me) {
+    if (me.frozenUntil > Math.max(this.t, this.me?.frozenUntil ?? 0)) playSe("buzzer"); // 足止めされた
+    this.me = me;
+  }
+
   #snap(msg) {
     if (msg.t < this.t - 1_000) return;
-    if (!this.started && msg.t >= HEAD_START) {
-      this.started = true;
-      this.#shout("START!");
-      playSe("start");
-    }
     this.t = msg.t; this.next = msg.next;
+    this.#announce();
     for (const [id, m, x, y, d, mv, z, flags] of msg.players) {
       this.states.set(id, { m, x, y, d, mv, z, flags });
       if (id === this.id) continue;
@@ -79,11 +83,21 @@ export class Play {
     this.ui.note(`${name(id)}が${name(by)}につかまった！${this.settings.caught === "join" ? "追う側に加わります。" : ""}`);
   }
 
-  #shout(text) {
+  /** 試合の段階が変わったら、中央に大きく知らせる */
+  #announce() {
+    const phase = this.t < 0 ? "よーい..." : this.t < HEAD_START ? "スタート！" : "追跡開始！";
+    if (this.over || phase === this.phase) return;
+    this.phase = phase;
+    this.#shout(phase, this.t < 0);
+    if (this.t >= 0) playSe("start");
+  }
+
+  /** stay: 次の知らせまで出したままにする */
+  #shout(text, stay = false) {
     $("shout").textContent = text;
     $("shout").getAnimations().forEach((a) => a.cancel());
     $("shout").animate([
-      { translate: "-100% 0", scale: 2 }, { translate: "0 0", scale: 1, offset: 0.12 }, { translate: "0 0", scale: 1, opacity: 1, offset: 0.88 }, { translate: "60% 0", scale: 1, opacity: 0 },
+      { translate: "-100% 0", scale: 2 }, { translate: "0 0", scale: 1, offset: 0.12 }, { translate: "0 0", scale: 1, opacity: 1, offset: 0.88 }, stay ? { translate: "0 0", scale: 1, opacity: 1 } : { translate: "60% 0", scale: 1, opacity: 0 },
     ], { duration: 1_500, fill: "forwards" });
   }
 
@@ -94,6 +108,11 @@ export class Play {
   #stage(e) { return this.talked.get(e) ?? 0; }
   #flag(id, f) { return ((this.states.get(id)?.flags ?? 0) & f) !== 0; }
   get #opponents() { return [...this.roster.values()].filter((p) => p.id !== this.id && !this.#flag(p.id, FLAG.caught) && this.#flag(p.id, FLAG.chaser) !== (this.me.role === "chaser")); }
+  /** 観戦中に見ている相手の id。見る相手がいなければ undefined */
+  get #watched() {
+    const alive = [...this.others.keys()].filter((id) => !this.#flag(id, FLAG.caught));
+    return alive[this.watch % alive.length];
+  }
   get #stuck() { return this.over || this.me.caught || this.t < this.me.frozenUntil || (this.me.role === "chaser" && this.t < HEAD_START); }
 
   #enter(id, x, y) {
@@ -127,8 +146,13 @@ export class Play {
     this.flash = Math.max(0, this.flash - dt / 600);
     this.#draw(now);
     this.#hud();
-    const near = this.#opponents.some((p) => this.states.get(p.id)?.m === this.pos.m && !this.#flag(p.id, FLAG.hidden));
-    playBgm(near && !this.over && !this.me.caught ? "battle" : "town");
+    playBgm(!this.over && this.#pressed(this.me.caught ? this.#watched : this.id) ? "battle" : "town");
+  }
+
+  /** id の人と同じマップに、隠れていない相手がいるか */
+  #pressed(id) {
+    const map = id === this.id ? this.pos.m : this.states.get(id)?.m;
+    return [...this.states].some(([other, s]) => other !== id && s.m === map && !(s.flags & (FLAG.hidden | FLAG.caught)) && this.#flag(other, FLAG.chaser) !== this.#flag(id, FLAG.chaser));
   }
 
   #move(dt) {
@@ -198,10 +222,10 @@ export class Play {
     if (!this.me || !this.pos) return;
     if (this.ui.key(key)) return;
     if (this.over || this.busy) return;
-    if (this.me.caught) { if (key === "ok") this.watch++; return; }
-    if (key === "skill") { playSe("skill"); return this.link.send({ type: "skill" }); }
-    if (key === "scan") return this.#scanner();
-    if (key === "cancel") return this.#menu();
+    if (this.me.caught) { if (key === "ok") this.watch++; else if (key === "map") this.#script((g) => g.atlas()); else if (key === "cancel") this.#script((g) => this.#menu(g)); return; }
+    if (key === "cancel") { playSe("menu"); return this.#script((g) => this.#menu(g)); }
+    const command = this.#commands.find((c) => c.signal === key);
+    if (command) { playSe("menu"); return this.#script(command.run); }
     if (key === "ok" && !this.step && !this.#stuck) {
       const e = this.world.facing(this.map, this.pos.x, this.pos.y, this.pos.d);
       if (e) this.#event(e);
@@ -234,6 +258,7 @@ export class Play {
     await body({
       say: async (...pages) => { for (const text of pages) await live(this.ui.say(text)); },
       ask: async (...labels) => { const n = await live(this.ui.choose("", labels.map((label) => ({ label })))); return n < 0 ? labels.length - 1 : n; },
+      atlas: () => live(this.ui.atlas()),
       choose: (...a) => live(this.ui.choose(...a)),
       wait: (ms) => live(new Promise((r) => setTimeout(r, ms))),
       jump: (...a) => live(this.#jump(...a)),
@@ -272,22 +297,50 @@ export class Play {
     this.#enter(...elevatorExit(to));
   }
 
-  // ---- アイテム ----
-  #menu() {
-    playSe("menu");
-    const ids = Object.keys(ITEMS).map(Number);
-    return this.#script(async (g) => {
-      const n = await g.choose("アイテム", ids.map((id) => {
-        const { name, keep, text } = ITEMS[id], count = this.me.items[id];
-        return { label: keep ? name : `${name} ×${count}`, detail: text, off: !keep && (!count || this.t < HEAD_START) };
-      }));
-      if (n < 0) return;
-      const item = ids[n];
-      if (ITEMS[item].keep) return this.#showScans(g);
-      const target = ITEMS[item].target ? await this.#aim(g) : null;
-      if (target === undefined) return;
-      this.link.send({ type: "use", item, target });
-    });
+  // ---- メニュー ----
+  /** メニューに並ぶもの。signal は、メニューを開かずに直接呼ぶキーの合図 */
+  get #commands() {
+    const map = { label: "全体マップ", key: "M", signal: "map", detail: "現在地と、マップのつながりを見る。", run: (g) => g.atlas() };
+    const quit = this.quit ? [{ label: "試合をやめる", detail: "全員でロビーに戻る。", run: (g) => this.#quit(g) }] : [];
+    if (this.me.caught) return [map, ...quit];
+    const runner = this.me.role === "runner", skill = this.#skill;
+    return [
+      map,
+      { label: "アイテム", key: "I", signal: "items", detail: "持っているアイテムを使う。", run: (g) => this.#items(g) },
+      { label: skill.name, count: skill.status, key: runner ? "H" : "V", signal: "skill", off: !skill.ready, detail: skill.text, run: () => { this.link.send({ type: "skill" }); } },
+      { label: "スキャナー", key: "S", signal: "scan", detail: ITEMS[24].text, run: (g) => this.#showScans(g) },
+      ...quit,
+    ];
+  }
+
+  get #skill() {
+    const { me, t } = this, seconds = (ms) => Math.ceil(ms / 1000), runner = me.role === "runner";
+    const [name, rule, until, ready, effect] = runner ? ["ハイディング", HIDE, me.hideUntil, me.hideReady, "体が薄くなり、スキャンにも映らない。足は少し遅くなる。"] : ["ダッシュ", DASH, me.dashUntil, me.dashReady, "足が速くなる。"];
+    const opens = runner ? ready : Math.max(ready, HEAD_START);
+    return {
+      name, ready: t >= opens, text: `${effect}\n${rule.time / 1000}秒間つづき、そのあと${rule.cool / 1000}秒は使えない。`,
+      status: t < until ? `使用中 あと${seconds(until - t)}秒` : t < opens ? `あと${seconds(opens - t)}秒` : "",
+    };
+  }
+
+  async #menu(g) {
+    const list = this.#commands, n = await g.choose("メニュー", list);
+    if (n >= 0) return list[n].run(g);
+  }
+
+  async #quit(g) {
+    if (await g.choose("試合をやめてロビーに戻りますか？", [{ label: "つづける" }, { label: "やめる" }]) === 1) this.quit();
+  }
+
+  async #items(g) {
+    const ids = Object.keys(ITEMS).map(Number).filter((id) => !ITEMS[id].keep);
+    const n = await g.choose("アイテム", ids.map((id) => {
+      const count = this.me.items[id];
+      return { label: ITEMS[id].name, count: `×${count}`, detail: ITEMS[id].text, off: !count || this.t < HEAD_START };
+    }));
+    if (n < 0) return;
+    const item = ids[n], target = ITEMS[item].target ? await this.#aim(g) : null;
+    if (target !== undefined) this.link.send({ type: "use", item, target });
   }
 
   /** 使う相手。1 人しかいなければ聞かない。やめたら undefined */
@@ -297,13 +350,12 @@ export class Play {
     return list[n]?.id;
   }
 
-  #scanner() { return this.#script((g) => this.#showScans(g)); }
+  #ago(scan) { return `およそ${Math.floor((this.t - scan.t) / 30_000) * 30}秒前`; }
 
   #showScans(g) {
     const lines = this.#opponents.map(({ name, scan }) => {
       if (!scan) return `${name}：まだスキャンされていません。`;
-      const ago = Math.floor((this.t - scan.t) / 30_000) * 30;
-      return `${name}：${scan.hidden ? "不明" : this.world.maps[scan.m].name}（およそ${ago}秒前）`;
+      return `${name}：${scan.hidden ? "不明" : this.world.maps[scan.m].name}（${this.#ago(scan)}）`;
     });
     const pages = [];
     while (lines.length) pages.push(`スキャンした位置：\n${lines.splice(0, 3).join("\n")}`);
@@ -314,9 +366,8 @@ export class Play {
   #draw(now) {
     let map = this.map, focus = this.pos;
     if (this.me.caught) {
-      const alive = [...this.others].filter(([id]) => !this.#flag(id, FLAG.caught));
-      if (alive.length) {
-        const [id, o] = alive[this.watch % alive.length];
+      const id = this.#watched, o = this.others.get(id);
+      if (o) {
         focus = o; this.watching = this.roster.get(id).name;
         if (o.m !== map.id) map = Object.assign(Object.create(this.world.maps[o.m]), { events: this.world.maps[o.m].events.map(placed) });
       }
@@ -324,8 +375,8 @@ export class Play {
     const actors = map.events.filter((e) => e.at).map((e) => ({ x: e.x, y: e.y, d: e.d, mv: 0, chara: e.look, tile: e.tile, alpha: 1 }));
     const add = (id, at, d, mv, mine) => {
       const p = this.roster.get(id), hidden = this.#flag(id, FLAG.hidden), chaser = this.#flag(id, FLAG.chaser);
-      const friend = mine || chaser === (this.me.role === "chaser");
-      actors.push({ x: at.x, y: at.y, z: at.z, d, mv, chara: p.chara, alpha: hidden ? (friend ? 0.5 : 0.2) : 1, name: hidden && !friend ? "" : p.name, color: chaser ? "#ff9a86" : "#a8e6ff" });
+      const friend = mine || this.me.caught || chaser === (this.me.role === "chaser");
+      actors.push({ x: at.x, y: at.y, z: at.z, d, mv, chara: p.chara, alpha: hidden ? (friend ? 0.5 : 0.2) : 1, acid: this.#flag(id, FLAG.frozen) && this.t >= 0, name: hidden && !friend ? "" : p.name, color: chaser ? "#ff9a86" : "#a8e6ff" });
     };
     for (const [id, o] of this.others) { const s = this.states.get(id); if (o.m === map.id && !(s.flags & FLAG.caught)) add(id, o, s.d, s.mv, false); }
     if (!this.me.caught) add(this.id, this.pos, this.pos.d, this.pos.mv, true);
@@ -334,12 +385,25 @@ export class Play {
     const target = this.me.pointer && this.t < this.me.pointer.until && this.others.get(this.me.pointer.id);
     if (target && target.m === this.pos.m && !this.#flag(this.me.pointer.id, FLAG.hidden)) pointer = { x: this.pos.x, y: this.pos.y, angle: Math.atan2(target.y - this.pos.y, target.x - this.pos.x) };
     this.renderer.draw({ map, actors, focus, now, pointer, fade: this.flash });
+    if (this.ui.atlasOpen) this.#drawAtlas(now);
   }
 
-  /** 画面に常に出すのは、始まるまでの秒数と、左下の次回スキャンだけ。ほかの出来事は右下に短く出す (ui.note) */
+  /** 出すのは現在地だけ。相手や仲間の居場所は、スキャナーなどで調べるもの。試合に出ていない人には全員を見せる */
+  #drawAtlas(now) {
+    const mark = (id) => ({ ...this.others.get(id), name: this.roster.get(id).name, color: this.#flag(id, FLAG.chaser) ? "#ff9a86" : "#a8e6ff" });
+    const eye = this.me.caught ? this.#watched : undefined, first = eye === undefined ? { ...this.pos, color: "#f2c14e" } : mark(eye);
+    const rest = this.watcher ? [...this.others.keys()].filter((id) => id !== eye && !this.#flag(id, FLAG.caught)).map(mark) : [];
+    this.atlas.draw([first, ...rest], now);
+  }
+
+  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、左下の次回スキャンだけ。ほかの出来事は右下に短く出す (ui.note) */
   #hud() {
     const { t } = this, set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-    set("countdown", t < HEAD_START ? String(Math.ceil((HEAD_START - t) / 1000)) : "");
+    set("countdown", t >= 0 && t < HEAD_START ? String(Math.ceil((HEAD_START - t) / 1000)) : "");
+    $("countdown").classList.toggle("waiting", this.me.role === "chaser"); // 待つ側には中央に出す
+    const frozen = t >= 0 && !this.over && !this.me.caught && t < this.me.frozenUntil;
+    $("frozen").hidden = !frozen;
+    if (frozen) set("frozen-left", String(Math.ceil((this.me.frozenUntil - t) / 1000)));
     const since = t - this.scannedAt, soon = (Math.floor(Math.max(0, this.next - t) / 30_000) + 1) * 30;
     const scan = since < 500 ? "スキャン中..." : since < 3_000 ? "新しい位置情報が利用可能になりました！" : t < HEAD_START ? "" : `次回スキャン：${soon}秒以内`;
     const { limit } = this.settings;

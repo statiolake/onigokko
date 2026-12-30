@@ -48,6 +48,23 @@ test("役が片方しかいなければ始められない", async () => {
   assert.equal(a.last("start").players.length, 2);
 });
 
+test("観戦する人は試合に出ず、CPUだけの試合が届く。やめればロビーに戻る", async () => {
+  const room = new Room(world, nav), a = await joined(room, "A");
+  room.addCpu("easy"); room.addCpu("easy");
+  room.setRole(1, "watcher");
+  room.setRole(2, "runner"); room.setRole(3, "chaser");
+  assert.throws(() => room.setRole(2, "watcher"), /選べない役/);
+  room.start();
+  for (let i = 0; i < 10; i++) room.tick(33);
+  await settle();
+  assert.deepEqual(a.last("start").players.map((p) => p.id), [2, 3]);
+  assert.equal(a.last("snap").players.length, 2);
+  assert.equal(a.last("me"), undefined);
+  room.toLobby();
+  await settle();
+  assert.ok(a.last("toLobby"));
+});
+
 test("試合中に抜けた人はCPUが引き継ぎ、残った人に知らされる", async () => {
   const room = new Room(world, nav), a = await joined(room, "A"), b = await joined(room, "B");
   a.link.send({ type: "pick", chara: 0 }); b.link.send({ type: "pick", chara: 1 });
@@ -59,7 +76,7 @@ test("試合中に抜けた人はCPUが引き継ぎ、残った人に知らさ�
   assert.ok(room.game.get(2).bot);
   for (let i = 0; i < 500; i++) room.tick(33);
   await settle();
-  assert.ok(a.last("snap").t > 16_000);
+  assert.ok(a.last("snap").t > 13_000);
 });
 
 test("招待コードは改行が混ざっても読め、取り違えや欠けは理由を言う", async () => {

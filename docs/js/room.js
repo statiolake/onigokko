@@ -1,7 +1,7 @@
 // 部屋。参加者とCPUの名簿を持ち、試合を動かす。ホストの手元でだけ動く。
 import { Game } from "./game.js";
 import { LEVELS } from "./ai.js";
-import { MAX_PLAYERS, NAME_MAX, ROLE } from "./rules.js";
+import { MAX_PLAYERS, NAME_MAX, ROLE, SEAT } from "./rules.js";
 
 export class Room {
   constructor(world, nav, random = Math.random) {
@@ -34,17 +34,18 @@ export class Room {
   }
   removeCpu(id) { this.members = this.members.filter((m) => m.id !== id || !m.cpu); this.publish(); }
   setRole(id, role) {
-    if (!ROLE[role]) throw new Error(`知らない役 ${role}`);
-    this.members.find((m) => m.id === id).role = role;
+    const member = this.members.find((m) => m.id === id);
+    if (!SEAT[role] || (member.cpu && !ROLE[role])) throw new Error(`選べない役 ${role}`);
+    member.role = role;
     this.publish();
   }
   setSettings(settings) { Object.assign(this.settings, settings); this.publish(); }
 
   start() {
-    const waiting = this.members.filter((m) => !m.name || m.chara === null);
+    const waiting = this.members.filter((m) => !m.name || (m.chara === null && ROLE[m.role]));
     if (waiting.length) throw new Error(`キャラクターが決まっていない人がいます: ${waiting.map((m) => m.name || "（接続中）").join("、")}`);
     for (const role of Object.keys(ROLE)) if (!this.members.some((m) => m.role === role)) throw new Error(`「${ROLE[role]}」役が1人もいません。CPUを追加するか、役を変えてください。`);
-    const entries = this.members.map(({ id, name, chara, role, cpu }) => ({ id, name, chara, role, cpu }));
+    const entries = this.members.filter((m) => ROLE[m.role]).map(({ id, name, chara, role, cpu }) => ({ id, name, chara, role, cpu }));
     this.game = new Game(this.world, this.nav, { ...this.settings }, entries, (id, msg) => this.#send(id, msg), this.random);
     for (const m of this.members) { m.seq = 0; m.link?.send({ type: "start", you: m.id, settings: this.settings, players: entries }); }
     this.game.begin();

@@ -70,8 +70,10 @@ export class Renderer {
   }
 
   #actor(a, cx, cy, now) {
-    const { g } = this, x = (a.x + 1) * 8 - cx, y = (a.y + 1) * 8 - cy;
+    const { g } = this, y = (a.y + 1) * 8 - cy;
+    let x = (a.x + 1) * 8 - cx;
     g.globalAlpha = a.alpha ?? 1;
+    if (a.acid) { this.#puddle(x, y, now); x += Math.round(Math.sin(now / 14) * 2.5); } // 痙攣
     if (a.tile !== undefined) this.tile(a.tile, x - 8, y - T, now);
     else {
       g.save();
@@ -81,6 +83,14 @@ export class Renderer {
       this.sprite(g, a.chara, a.d, a.mv ? WALK[Math.floor(now / 120) % 4] : 1, x, y - (a.z ?? 0) * 8);
     }
     g.globalAlpha = 1;
+  }
+
+  /** 足止めされた人の足元 */
+  #puddle(x, y, now) {
+    const { g } = this;
+    g.fillStyle = "#c77dff"; g.strokeStyle = "#4a1a78"; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(x, y, 15 + Math.sin(now / 120), 6, 0, 0, 7); g.stroke(); g.fill();
+    for (let i = 0; i < 3; i++) { const k = (now / 700 + i / 3) % 1; g.beginPath(); g.arc(x - 9 + i * 9, y - k * 12, 2.5 * (1 - k), 0, 7); g.fill(); }
   }
 
   #pointer(x, y, angle) {

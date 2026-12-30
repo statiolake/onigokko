@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { World } from "../docs/js/world.js";
 import { Nav } from "../docs/js/nav.js";
 import { Game } from "../docs/js/game.js";
-import { HEAD_START, SCAN_INTERVAL } from "../docs/js/rules.js";
+import { HEAD_START, READY, SCAN_INTERVAL } from "../docs/js/rules.js";
 
 const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
 const nav = new Nav(world);
@@ -25,6 +25,49 @@ test("待ち時間のあいだは触れても捕まらず、始まれば捕ま�
   assert.equal(of("caught").length, 0);
   run(g, HEAD_START + 100);
   assert.equal(of("end")[0].winner, "chaser");
+});
+
+test("「よーい...」の間はだれも動けず、スタートで逃げる側から動ける", () => {
+  const { g } = setup(["runner", "chaser"], { cpu: "hard" }), [r, c] = g.players, at = (p) => [p.m, p.x, p.y];
+  const from = [at(r), at(c)];
+  assert.equal(g.t, -READY);
+  assert.ok(!g.hidden(r));
+  run(g, -40);
+  assert.deepEqual([at(r), at(c)], from);
+  run(g, 5_000);
+  assert.notDeepEqual(at(r), from[0]);
+  assert.deepEqual(at(c), from[1]);
+});
+
+test("追うCPUは、目の前で扉に入った相手を追って中へ入る", () => {
+  const { g } = setup(["runner", "chaser"], { cpu: "normal" }), [r, c] = g.players;
+  r.bot = null; // 逃げる側は人が動かす
+  const door = world.maps[2].events.find((e) => e.door), [m, x, y] = door.door;
+  run(g, HEAD_START - 1_000);
+  [c.x, c.y] = world.nearestStandable(2, door.box[0], door.box[1] + 14);
+  c.bot.reset();
+  go(g, 0, 2, ...world.nearestStandable(2, door.box[0], door.box[1]));
+  run(g, HEAD_START);
+  go(g, 0, m, x, y);
+  r.hideUntil = Infinity; // 中の様子は見えない
+  run(g, HEAD_START + 6_000);
+  assert.equal(c.m, m);
+});
+
+test("追うCPUは、目の前で薄くなった相手を見失わない。遠くで隠れていた相手には近づくまで気付かない", () => {
+  const chase = (hideFirst) => {
+    const { g } = setup(["runner", "chaser"], { cpu: "normal" }), [r, c] = g.players;
+    r.bot = null;
+    [c.x, c.y] = [48, 50]; c.bot.reset(); c.bot.memory.clear();
+    if (hideFirst) r.hideUntil = Infinity;
+    go(g, 0, 2, 48, 78);
+    run(g, 1_500);
+    r.hideUntil = Infinity;
+    run(g, 5_000);
+    return c.bot.visible.includes(r);
+  };
+  assert.equal(chase(false), true);
+  assert.equal(chase(true), false);
 });
 
 test("違うマップなら同じ座標でも捕まらない", () => {
@@ -107,6 +150,7 @@ for (const level of ["easy", "normal", "hard"]) test(`CPU (${level}) だけで�
   let moved = 0, visited = new Set(), worst = 0;
   const { g, of } = setup(["runner", "runner", "chaser", "chaser"], { cpu: level, limit: 300_000, seed: 7 });
   let last = g.players.map((p) => ({ ...p }));
+  const onDoor = g.players.map(() => 0);
   while (!g.over) {
     const s = performance.now();
     g.tick(g.t + 33);
@@ -114,6 +158,9 @@ for (const level of ["easy", "normal", "hard"]) test(`CPU (${level}) だけで�
     g.players.forEach((p, i) => {
       if (p.m !== last[i].m || p.x !== last[i].x || p.y !== last[i].y) moved++;
       visited.add(p.m);
+      const door = Number.isInteger(p.x) && Number.isInteger(p.y) && nav.doorAt(nav.node(p.m, p.x, p.y));
+      onDoor[i] = door && p.x === last[i].x && p.y === last[i].y ? onDoor[i] + 33 : 0;
+      assert.ok(onDoor[i] < 500, `${p.name} が扉の上で止まっている`);
       if (!p.z) assert.ok(world.standable(world.maps[p.m], Math.round(p.x), Math.round(p.y)), `${p.m} ${p.x},${p.y}`);
     });
     last = g.players.map((p) => ({ ...p }));

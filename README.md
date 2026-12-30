@@ -9,13 +9,16 @@ WebRTCで対戦するブラウザゲーム。最大8人。CPUも追加できる�
 3. 「CPUを追加」か「友だちを招待」で相手を増やし、役を決めて「はじめる」。
 
 追う側は20秒たつと動きだし、相手に触れるとつかまえる。制限時間まで1人でも逃げきれば、逃げる側の勝ち。
+役を「観戦」にすると、CPU同士の試合も見られる。
 「つかまったら追う側に加わる」にすると、増え鬼になる。
 
 | キー | 動き |
 | --- | --- |
 | 矢印 | 移動 |
 | Z / Enter / Space | 決定、話す、段差を飛ぶ |
-| X / Esc | アイテム、もどる |
+| Esc / X | メニュー（全体マップ、アイテム、スキル、スキャナー）、もどる |
+| M | 全体マップ |
+| I | アイテム |
 | H / V | スキル（逃げる側はハイディング、追う側はダッシュ） |
 | S | スキャナー |
 
@@ -50,7 +53,7 @@ GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` �
 - `docs/js/game.js`、`rules.js`: 試合の審判とルールの数値
 - `docs/js/ai.js`、`nav.js`: CPUと経路探索
 - `docs/js/net.js`、`room.js`: 接続と、ホストが持つ部屋
-- `docs/js/play.js`、`render.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
+- `docs/js/play.js`、`render.js`、`atlas.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
 
 ## クレジット
 

@@ -1,5 +1,5 @@
 // 1 試合の審判。ホストの手元でだけ動き、時刻は外から渡される。画面も通信も知らない。
-import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, POINTER_TIME, SCAN_INTERVAL, WARP_MIN_AGE } from "./rules.js";
+import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, POINTER_TIME, READY, SCAN_INTERVAL, WARP_MIN_AGE } from "./rules.js";
 import { DIRS } from "./world.js";
 import { Bot } from "./ai.js";
 
@@ -11,7 +11,7 @@ export class Game {
    */
   constructor(world, nav, settings, entries, emit, random = Math.random) {
     Object.assign(this, { world, nav, settings, emit, random });
-    this.t = 0;
+    this.t = -READY;
     this.over = false;
     this.nextScan = HEAD_START + SCAN_INTERVAL;
     const seen = { runner: 0, chaser: 0 };
@@ -20,7 +20,7 @@ export class Game {
       const [sx, sy] = world.nearestStandable(m, x, y - n * 3);
       return {
         ...e, m, x: sx, y: sy, d: 2, mv: 0, z: 0, epoch: 0, caught: false, caughtAt: null, catches: 0, scan: null,
-        hideUntil: 0, hideReady: 0, dashUntil: 0, dashReady: 0, frozenUntil: 0, pointer: null, bot: null,
+        hideUntil: -READY, hideReady: 0, dashUntil: -READY, dashReady: 0, frozenUntil: 0, pointer: null, bot: null,
         items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, v.count])),
       };
     });
@@ -39,7 +39,7 @@ export class Game {
   }
   hidden(p) { return this.t < p.hideUntil; }
   dashing(p) { return this.t < p.dashUntil; }
-  /** 動けない: 追う側の待ち時間、アシドメール、捕まった後 */
+  /** 動けない: 「よーい...」の間 (frozenUntil が 0)、追う側の待ち時間、アシドメール、捕まった後 */
   stuck(p) { return this.over || p.caught || this.t < p.frozenUntil || (p.role === "chaser" && this.t < HEAD_START); }
   opponents(p) { return this.players.filter((q) => q.role !== p.role && !q.caught); }
 

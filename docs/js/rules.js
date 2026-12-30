@@ -1,4 +1,7 @@
 // ルールの数値。時間はミリ秒。
+/** 「よーい...」の長さ。試合の時刻は -READY から始まり、0 で逃げる側が動ける */
+export const READY = 3_000;
+/** 追う側が動きだす時刻 */
 export const HEAD_START = 20_000;
 export const SCAN_INTERVAL = 120_000;
 export const HIDE = { time: 30_000, cool: 20_000 };
@@ -21,3 +24,5 @@ export const ITEMS = {
 export const MAX_PLAYERS = 8;
 export const NAME_MAX = 10;
 export const ROLE = { runner: "逃げる", chaser: "追う" };
+/** ロビーで選べる役。観戦は試合に出ない */
+export const SEAT = { ...ROLE, watcher: "観戦" };

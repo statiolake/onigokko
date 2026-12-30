@@ -68,7 +68,12 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #hud, #result { --u: calc(100cqw / 640); position: absolute; inset: 0; font-size: calc(14 * var(--u)); line-height: 1.4; }
 #hud { pointer-events: none; color: #fff; --o: calc(1 * var(--u)); text-shadow: var(--o) 0 #000, calc(-1 * var(--o)) 0 #000, 0 var(--o) #000, 0 calc(-1 * var(--o)) #000, var(--o) var(--o) #000; }
 #countdown { position: absolute; left: calc(8 * var(--u)); top: 0; font-size: calc(36 * var(--u)); }
-#shout { position: absolute; top: 36%; inset-inline: 0; text-align: center; font-size: calc(48 * var(--u)); }
+#countdown.waiting { inset: 50% 0 auto; text-align: center; font-size: calc(96 * var(--u)); line-height: 1; }
+#frozen { position: absolute; inset: 0; box-shadow: inset 0 0 calc(60 * var(--u)) calc(16 * var(--u)) #7b2cbf; animation: frozen .6s infinite alternate; }
+#frozen p { position: absolute; top: 26%; inset-inline: 0; text-align: center; font-size: calc(48 * var(--u)); }
+@keyframes frozen { to { box-shadow: inset 0 0 calc(80 * var(--u)) calc(28 * var(--u)) #7b2cbf; } }
+#atlas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; cursor: pointer; image-rendering: auto; }
+#shout { position: absolute; top: 30%; inset-inline: 0; text-align: center; font-size: calc(48 * var(--u)); }
 #scan { position: absolute; left: calc(5 * var(--u)); bottom: calc(5 * var(--u)); white-space: pre-line; }
 #corner { position: absolute; right: calc(5 * var(--u)); bottom: calc(5 * var(--u)); text-align: right; }
 #corner ul { gap: 0; }
@@ -80,10 +85,13 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #choice { left: 50%; top: 50%; translate: -50% -50%; min-width: 45%; max-width: 85%; font-size: calc(18 * var(--u)); }
 #choice-title { color: var(--go); }
 #choice-list { display: grid; }
-#choice-list button { all: unset; cursor: pointer; padding: calc(3 * var(--u)) calc(10 * var(--u)); }
+#choice.detailed { width: calc(440 * var(--u)); max-width: none; }
+#choice-list button { all: unset; cursor: pointer; display: flex; justify-content: space-between; padding: calc(3 * var(--u)) calc(10 * var(--u)); }
+#choice-list button > :first-child { margin-right: auto; }
+#choice-list kbd { font: inherit; font-size: .8em; min-width: 1.8em; margin-left: calc(12 * var(--u)); text-align: center; align-self: center; border: calc(1 * var(--u)) solid currentColor; border-radius: calc(3 * var(--u)); }
 #choice-list .on { background: var(--go); color: #2b2008; }
 #choice-list .off { opacity: .45; }
-#choice-detail { margin-top: calc(8 * var(--u)); min-height: 2.8em; white-space: pre-wrap; color: var(--dim); font-size: calc(14 * var(--u)); }
+#choice-detail { margin-top: calc(10 * var(--u)); padding-top: calc(8 * var(--u)); border-top: calc(1 * var(--u)) solid var(--line); height: calc(2.8em + 9 * var(--u)); white-space: pre-wrap; color: var(--dim); font-size: calc(14 * var(--u)); }
 #result { display: grid; gap: calc(12 * var(--u)); place-content: center; justify-items: center; background: #0d141be6; }
 #result h2 { font-size: calc(36 * var(--u)); }
 #result li { display: flex; align-items: center; gap: calc(12 * var(--u)); }

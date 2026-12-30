@@ -22,6 +22,7 @@ export class Ui {
     this.window = null;
     $("say").hidden = true;
     $("choice").hidden = true;
+    $("atlas").hidden = true;
   }
 
   /** 文章を 1 枚出し、決定で閉じる。\. は 1/4 秒の間 */
@@ -50,12 +51,15 @@ export class Ui {
     });
   }
 
-  /** options: [{ label, detail, off }]。選んだ番号、やめたら -1 */
+  /** options: [{ label, count, key, detail, off }]。選んだ番号、やめたら -1 */
   choose(title, options, start = 0) {
     const list = $("choice-list");
     $("choice-title").textContent = title;
     $("choice-title").hidden = !title;
     $("choice").hidden = false;
+    const detailed = options.some((o) => o.detail); // 説明つきの一覧は、選ぶ行で大きさが変わらないよう幅も高さも決めておく
+    $("choice").classList.toggle("detailed", detailed);
+    $("choice-detail").hidden = !detailed;
     let at = start;
     return new Promise((resolve) => {
       const done = (n) => { this.clear(); resolve(n); };
@@ -67,7 +71,9 @@ export class Ui {
       const rows = options.map((o, n) => {
         const b = document.createElement("button");
         b.type = "button";
-        b.textContent = o.label;
+        b.append(Object.assign(document.createElement("span"), { textContent: o.label }));
+        if (o.count) b.append(Object.assign(document.createElement("span"), { textContent: o.count }));
+        if (o.key) b.append(Object.assign(document.createElement("kbd"), { textContent: o.key }));
         b.classList.toggle("off", !!o.off);
         b.onclick = () => pick(n);
         b.onpointerenter = () => show(n);
@@ -78,7 +84,6 @@ export class Ui {
         rows.forEach((r, k) => r.classList.toggle("on", k === n));
         rows[n].scrollIntoView({ block: "nearest" });
         $("choice-detail").textContent = options[n].detail ?? "";
-        $("choice-detail").hidden = !options[n].detail;
       };
       list.replaceChildren(...rows);
       show(at);
@@ -89,6 +94,17 @@ export class Ui {
       } };
     });
   }
+
+  /** 全体マップ。閉じるまで待つ */
+  atlas() {
+    $("atlas").hidden = false;
+    return new Promise((resolve) => {
+      const close = () => { this.clear(); resolve(); };
+      $("atlas").onclick = close;
+      this.window = { key: (name) => { if (["ok", "cancel", "map"].includes(name)) { playSe("cancel"); close(); } } };
+    });
+  }
+  get atlasOpen() { return !$("atlas").hidden; }
 
   note(text) {
     const li = document.createElement("li");

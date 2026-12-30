@@ -8,6 +8,7 @@ export const PER_SECOND = SPEED.normal * ORTHO;
 const costOf = (ms) => Math.round(ms / 1000 * PER_SECOND);
 const STEPS = Object.values(DIRS);
 const RING = 1024;
+const AREA = { w: 24, h: 18 }; // 探すときのひと区画 (半マス)。1 画面に数区画が入る
 
 export class Nav {
   constructor(world) {
@@ -20,6 +21,7 @@ export class Nav {
     this.links = new Map(); // node -> [{to, cost, kind}]
     for (const m of world.maps) if (m) this.#buildMap(m);
     this.dist = new Int32Array(n);
+    this.areas = world.maps.flatMap((m) => (m && m.id !== world.elevatorMap ? this.#areasOf(m) : []));
   }
 
   node(map, x, y) { return this.base[map] + y * this.world.maps[map].W + x; }
@@ -29,6 +31,19 @@ export class Nav {
     while (!this.world.maps[map] || this.base[map] > node) map--;
     const i = node - this.base[map], W = this.world.maps[map].W;
     return { map, x: i % W, y: Math.floor(i / W) };
+  }
+
+  /** 区画ごとの代表 { m, x, y, node }。中心にいちばん近い、立てる場所 */
+  #areasOf(m) {
+    const best = new Map();
+    for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) {
+      const node = this.node(m.id, x, y);
+      if (!this.steps[node] || this.doorAt(node)) continue;
+      const key = Math.floor(y / AREA.h) * m.W + Math.floor(x / AREA.w);
+      const off = Math.hypot(x % AREA.w - AREA.w / 2, y % AREA.h - AREA.h / 2);
+      if (!(best.get(key)?.off <= off)) best.set(key, { m: m.id, x, y, node, off });
+    }
+    return [...best.values()];
   }
 
   #link(node, to, cost, kind) {
@@ -59,15 +74,17 @@ export class Nav {
 
   /**
    * sources (複数可) からの距離を this.dist に書き、goal に着いたか limit を超えたらやめる。
-   * parent を渡すと来た道も残す。戻り値は goal までの距離 (届かなければ Infinity)
+   * parent を渡すと来た道も残す。rival (相手の距離) を渡すと、相手に先回りされる場所を通らない (edge は相手の距離の見積もり倍率)。
+   * 戻り値は goal までの距離 (届かなければ Infinity)
    */
-  search(sources, { goal = -1, limit = 1 << 28, parent = null, dist = this.dist } = {}) {
+  search(sources, { goal = -1, limit = 1 << 28, parent = null, rival = null, edge = 0.9, dist = this.dist } = {}) {
     dist.fill(-1);
     const ring = Array.from({ length: RING }, () => []);
     const best = new Map();
     let pending = 0;
     const push = (node, d, from) => {
       if (dist[node] >= 0 || d > limit) return;
+      if (rival && d > 0 && rival[node] >= 0 && d >= rival[node] * edge) return;
       const b = best.get(node);
       if (b !== undefined && b <= d) return;
       best.set(node, d); ring[d % RING].push(node); pending++;
@@ -104,6 +121,9 @@ export class Nav {
     }
     return this.lastW;
   }
+
+  /** その場所を踏むと移る扉。なければ undefined */
+  doorAt(node) { return this.links.get(node)?.find((l) => l.kind === "warp"); }
 
   /** from から to までの道順 [{node, kind}]。kind は walk / warp / jump / ride */
   path(from, to, limit) {
