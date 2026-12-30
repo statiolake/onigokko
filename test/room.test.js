@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { World } from "../docs/js/world.js";
+import { Nav } from "../docs/js/nav.js";
+import { Room } from "../docs/js/room.js";
+import { loopback, encode, decode } from "../docs/js/net.js";
+
+const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
+const nav = new Nav(world);
+const settle = () => new Promise((r) => setTimeout(r));
+const joined = async (room, name) => {
+  const [mine, theirs] = loopback(), got = [];
+  mine.onmessage = (m) => got.push(m);
+  room.connect(theirs);
+  mine.send({ type: "join", name });
+  await settle();
+  return { link: mine, theirs, got, last: (type) => got.filter((m) => m.type === type).at(-1) };
+};
+
+test("キャラクターは先に決めた人のもの。負けた側には理由が届く", async () => {
+  const room = new Room(world, nav), a = await joined(room, "A"), b = await joined(room, "B");
+  a.link.send({ type: "pick", chara: 3 }); b.link.send({ type: "pick", chara: 3 });
+  await settle();
+  assert.deepEqual(a.last("lobby").members.map((m) => m.chara), [3, null]);
+  assert.match(b.last("note").text, /Aさんが先に/);
+  assert.throws(() => room.start(), /決まっていない人がいます: B/);
+});
+
+test("CPUが使っているキャラクターは人に譲られる", async () => {
+  const room = new Room(world, nav), a = await joined(room, "A");
+  room.addCpu("normal");
+  const taken = room.members[1].chara;
+  a.link.send({ type: "pick", chara: taken });
+  await settle();
+  assert.equal(room.members[0].chara, taken);
+  assert.notEqual(room.members[1].chara, taken);
+});
+
+test("役が片方しかいなければ始められない", async () => {
+  const room = new Room(world, nav), a = await joined(room, "A");
+  a.link.send({ type: "pick", chara: 0 });
+  await settle();
+  assert.throws(() => room.start(), /「追う」役が1人もいません/);
+  room.addCpu("easy");
+  room.start();
+  await settle();
+  assert.equal(a.last("start").players.length, 2);
+});
+
+test("試合中に抜けた人はCPUが引き継ぎ、残った人に知らされる", async () => {
+  const room = new Room(world, nav), a = await joined(room, "A"), b = await joined(room, "B");
+  a.link.send({ type: "pick", chara: 0 }); b.link.send({ type: "pick", chara: 1 });
+  await settle();
+  room.start();
+  b.theirs.onclose();
+  await settle();
+  assert.match(a.last("note").text, /Bが抜けました。CPUが引き継ぎます/);
+  assert.ok(room.game.get(2).bot);
+  for (let i = 0; i < 500; i++) room.tick(33);
+  await settle();
+  assert.ok(a.last("snap").t > 16_000);
+});
+
+test("招待コードは改行が混ざっても読め、取り違えや欠けは理由を言う", async () => {
+  const code = await encode("invite", { id: "x", sdp: "v=0\r\n" });
+  assert.deepEqual(await decode("invite", code.replace(/(.{10})/g, "$1\n")), { id: "x", sdp: "v=0\r\n" });
+  await assert.rejects(decode("reply", code), /返事コードではありません/);
+  await assert.rejects(decode("invite", code.slice(0, 20)), /壊れています/);
+});

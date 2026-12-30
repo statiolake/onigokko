@@ -1,0 +1,68 @@
+# 鬼ごっこ
+
+WebRTCで対戦するブラウザゲーム。最大8人。CPUも追加できる。
+
+## 遊び方
+
+1. 名前を入れて「部屋を立てる」を押す。
+2. キャラクターを選ぶ（早い者勝ち）。
+3. 「CPUを追加」か「友だちを招待」で相手を増やし、役を決めて「はじめる」。
+
+追う側は20秒たつと動きだし、相手に触れるとつかまえる。制限時間まで1人でも逃げきれば、逃げる側の勝ち。
+「つかまったら追う側に加わる」にすると、増え鬼になる。
+
+| キー | 動き |
+| --- | --- |
+| 矢印 | 移動 |
+| Z / Enter / Space | 決定、話す、段差を飛ぶ |
+| X / Esc | アイテム、もどる |
+| H / V | スキル（逃げる側はハイディング、追う側はダッシュ） |
+| S | スキャナー |
+
+タッチ画面では、画面のパッドとボタンで操作できる。
+
+### 友だちとつなぐ
+
+招待は1人につき1枚。
+
+1. ホストが「友だちを招待」を押し、リンクかコードを送る。
+2. 受け取った人が開いて参加し、出てきた返事コードをホストに送る。
+3. ホストが返事コードを貼って「つなぐ」を押す。
+
+中継サーバー（TURN）は使わないので、回線の組み合わせによってはつながらない。
+招待コードと返事コードには接続先のIPアドレスが含まれるため、遊ぶ相手にだけ送ること。
+
+## 動かす
+
+ビルドは不要。`docs/` をHTTPで配信する。
+
+```sh
+python3 -m http.server 8000 --directory docs
+```
+
+GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` にする。
+
+テストはNode.js 22以上で `npm test`。
+
+## 構成
+
+- `docs/js/world.js`、`places.js`: 地形の判定と、扉・船・住人
+- `docs/js/game.js`、`rules.js`: 試合の審判とルールの数値
+- `docs/js/ai.js`、`nav.js`: CPUと経路探索
+- `docs/js/net.js`、`room.js`: 接続と、ホストが持つ部屋
+- `docs/js/play.js`、`render.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
+
+## クレジット
+
+`docs/assets/` の素材は、それぞれの作者の著作物。
+
+- グラフィックと効果音: [WOLF RPGエディター](https://silversecond.com/WolfRPGEditor/) のサンプルゲームに収録されたもの（SmokingWOLF ほか）
+  - マップチップ: [ぴぽや](https://pipoya.net/) ほか
+  - キャラクター: すう、pochi、たぴす、ウロボロス ほか
+  - 効果音: panop、[小森平](http://www.taira-komori.jpn.org/)、[Koya](https://koyakon.net/)、いそおき、くくり ほか
+  - このゲームのために加工している。取り出して素材として再配布・販売しないこと。
+- BGM（すべてCC0）
+  - [Happy Adventure (Loop)](https://opengameart.org/content/happy-adventure-loop) / TinyWorlds
+  - [Town Theme RPG](https://opengameart.org/content/town-theme-rpg) / cynicmusic（cynicmusic.com pixelsphere.org）
+  - [5 Chiptunes (Action)](https://opengameart.org/content/5-chiptunes-action) より Level 1 / Juhani Junkala
+- フォント: PixelMplus12（M+ FONT LICENSE）

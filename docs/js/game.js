@@ -1,0 +1,201 @@
+// 1 試合の審判。ホストの手元でだけ動き、時刻は外から渡される。画面も通信も知らない。
+import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, POINTER_TIME, SCAN_INTERVAL, WARP_MIN_AGE } from "./rules.js";
+import { DIRS } from "./world.js";
+import { Bot } from "./ai.js";
+
+export class Game {
+  /**
+   * settings: { limit: 制限時間ms (0=なし), caught: "watch" | "join" }
+   * entries: [{ id, name, chara, role, cpu }]  cpu は null か強さ
+   * emit(id, msg): id の参加者へ送る。id が null なら全員
+   */
+  constructor(world, nav, settings, entries, emit, random = Math.random) {
+    Object.assign(this, { world, nav, settings, emit, random });
+    this.t = 0;
+    this.over = false;
+    this.nextScan = HEAD_START + SCAN_INTERVAL;
+    const seen = { runner: 0, chaser: 0 };
+    this.players = entries.map((e) => {
+      const [m, x, y] = world.starts[e.role], n = seen[e.role]++;
+      const [sx, sy] = world.nearestStandable(m, x, y - n * 3);
+      return {
+        ...e, m, x: sx, y: sy, d: 2, mv: 0, z: 0, epoch: 0, caught: false, caughtAt: null, catches: 0, scan: null,
+        hideUntil: 0, hideReady: 0, dashUntil: 0, dashReady: 0, frozenUntil: 0, pointer: null, bot: null,
+        items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, v.count])),
+      };
+    });
+    for (const p of this.players) if (p.cpu) p.bot = new Bot(this, p);
+  }
+
+  begin() {
+    for (const p of this.players) { this.#place(p); this.#tell(p); }
+  }
+
+  get running() { return !this.over && this.t >= HEAD_START; }
+  get(id) {
+    const p = this.players.find((q) => q.id === id);
+    if (!p) throw new Error(`参加者 ${id} はいない`);
+    return p;
+  }
+  hidden(p) { return this.t < p.hideUntil; }
+  dashing(p) { return this.t < p.dashUntil; }
+  /** 動けない: 追う側の待ち時間、アシドメール、捕まった後 */
+  stuck(p) { return this.over || p.caught || this.t < p.frozenUntil || (p.role === "chaser" && this.t < HEAD_START); }
+  opponents(p) { return this.players.filter((q) => q.role !== p.role && !q.caught); }
+
+  tick(t) {
+    if (this.over) return;
+    const dt = t - this.t;
+    this.t = t;
+    for (const p of this.players) if (p.bot && !p.caught) p.bot.tick(dt);
+    if (this.running) {
+      if (t >= this.nextScan) {
+        this.nextScan += SCAN_INTERVAL;
+        for (const p of this.players) if (!p.caught) this.#scan(p);
+        this.emit(null, { type: "scanned" });
+      }
+      this.#touch();
+    }
+    this.#judge();
+  }
+
+  snapshot() {
+    const r = (v) => Math.round(v * 100) / 100;
+    return {
+      type: "snap", t: Math.round(this.t), next: this.nextScan,
+      players: this.players.map((p) => [p.id, p.m, r(p.x), r(p.y), p.d, p.mv, r(p.z),
+        (this.hidden(p) ? 1 : 0) | (this.dashing(p) ? 2 : 0) | (this.t < p.frozenUntil ? 4 : 0) | (p.caught ? 8 : 0) | (p.role === "chaser" ? 16 : 0)]),
+    };
+  }
+
+  // ---- 参加者からの操作 ----
+  move(id, msg) {
+    const p = this.get(id);
+    if (msg.epoch !== p.epoch || p.caught || this.over) return; // 強制移動より前に送られた位置
+    const m = this.world.maps[msg.m];
+    if (!m || !DIRS[msg.d] || ![msg.x, msg.y, msg.z].every(Number.isFinite)) throw new Error(`${p.name} から壊れた位置が届いた`);
+    Object.assign(p, { m: msg.m, x: msg.x, y: msg.y, d: msg.d, mv: msg.mv, z: msg.z });
+  }
+
+  skill(id) {
+    const p = this.get(id);
+    if (this.over || p.caught) return;
+    const [name, rule, until, ready] = p.role === "runner" ? ["ハイディング", HIDE, "hideUntil", "hideReady"] : ["ダッシュ", DASH, "dashUntil", "dashReady"];
+    if (this.t < p[until]) return this.#note(p, `[${name}]${name}状態です`);
+    if (this.t < p[ready] || (p.role === "chaser" && !this.running)) return this.#note(p, `[${name}]まだ冷却時間中です`);
+    p[until] = this.t + rule.time;
+    p[ready] = p[until] + rule.cool;
+    this.#tell(p);
+  }
+
+  use(id, item, targetId) {
+    const p = this.get(id), rule = ITEMS[item];
+    if (!rule || rule.keep) throw new Error(`使えないアイテム ${item}`);
+    if (!this.running || p.caught || !(p.items[item] > 0)) return;
+    const target = rule.target ? this.get(targetId) : null;
+    if (target && (target.caught || target.role === p.role)) return this.#say(p, "その相手には使えません。");
+    p.items[item]--;
+    ({ 25: () => this.#freeze(p, target), 26: () => this.#scanWarp(p, target), 27: () => this.#radar(p), 28: () => this.#drone(p, target), 29: () => this.#point(p, target) })[item]();
+    this.#tell(p);
+  }
+
+  give(id, item) {
+    const p = this.get(id);
+    if (!ITEMS[item]) throw new Error(`知らないアイテム ${item}`);
+    p.items[item]++;
+    this.#note(p, `${ITEMS[item].name}を手に入れた`);
+    this.#tell(p);
+  }
+
+  /** 抜けた人の続きを CPU が引き継ぐ */
+  handOver(id) {
+    const p = this.get(id);
+    p.cpu = "normal";
+    p.name = `${p.name}(CPU)`;
+    p.epoch++;
+    [p.x, p.y] = this.world.nearestStandable(p.m, Math.round(p.x), Math.round(p.y));
+    p.z = 0; p.mv = 0;
+    p.bot = new Bot(this, p);
+  }
+
+  // ---- アイテムの効果 ----
+  #freeze(p, target) {
+    target.frozenUntil = this.t + FREEZE;
+    this.#note(target, "アシドメールの効果発動中...");
+    this.#note(p, `${target.name}の足を止めた！`);
+    this.#tell(target);
+  }
+  #scanWarp(p, { scan }) {
+    if (!scan) return this.#say(p, "まだ一度もスキャンされていません。");
+    if (scan.hidden) return this.#say(p, "相手の前回位置が不明なため、\nワープできません。");
+    if (this.t - scan.t <= WARP_MIN_AGE) return this.#say(p, "まだスキャンから時間が十分たっていません。");
+    this.warp(p, scan.m, scan.x, scan.y);
+  }
+  #radar(p) {
+    this.#say(p, this.opponents(p).some((q) => q.m === p.m && this.hidden(q)) ? "このマップでハイディングしています！" : "このマップではハイディングしていません。");
+  }
+  #drone(p, target) {
+    this.#note(target, "ドローンが使用されました。");
+    this.#scan(target);
+    this.emit(p.id, { type: "scanned" });
+  }
+  #point(p, target) {
+    if (p.pointer && this.t < p.pointer.until) return this.#say(p, "表示中に使っても延長はしませんよ！\n（もちろん、アイテムは一つ消費しました。）");
+    p.pointer = { id: target.id, until: this.t + POINTER_TIME };
+  }
+
+  warp(p, m, x, y) {
+    [p.x, p.y] = this.world.nearestStandable(m, Math.round(x), Math.round(y));
+    p.m = m;
+    this.#place(p, true);
+  }
+
+  #scan(p) {
+    p.scan = { t: this.t, m: p.m, x: p.x, y: p.y, hidden: this.hidden(p) };
+    // 隠れている人の位置は、手元のデータとしても渡さない
+    this.emit(null, { type: "scan", id: p.id, scan: p.scan.hidden ? { t: p.scan.t, hidden: true } : p.scan });
+  }
+
+  // ---- 勝敗 ----
+  #touch() {
+    for (const c of this.players) {
+      if (c.role !== "chaser" || this.stuck(c)) continue;
+      for (const r of this.opponents(c)) {
+        if (c.m !== r.m || Math.abs(c.x - r.x) > 2 || Math.abs(c.y - r.y) > 1.2) continue;
+        c.catches++;
+        r.caughtAt = this.t;
+        this.emit(null, { type: "caught", id: r.id, by: c.id });
+        if (this.settings.caught === "join") {
+          Object.assign(r, { role: "chaser", hideUntil: 0, dashReady: 0, frozenUntil: this.t + FREEZE, pointer: null });
+          r.bot?.reset();
+        } else r.caught = true;
+        this.#tell(r);
+      }
+    }
+  }
+
+  #judge() {
+    const runners = this.players.filter((p) => p.role === "runner" && !p.caught).length;
+    const { limit } = this.settings;
+    if (runners === 0) this.#finish("chaser");
+    else if (limit && this.t >= HEAD_START + limit) this.#finish("runner");
+  }
+
+  #finish(winner) {
+    this.over = true;
+    this.emit(null, {
+      type: "end", winner,
+      result: this.players.map((p) => ({ id: p.id, name: p.name, chara: p.chara, survived: p.caughtAt === null && p.role === "runner", time: p.caughtAt === null ? null : p.caughtAt - HEAD_START, catches: p.catches })),
+    });
+  }
+
+  // ---- 参加者への連絡 ----
+  #tell(p) {
+    const { role, caught, items, hideUntil, hideReady, dashUntil, dashReady, frozenUntil, pointer } = p;
+    this.emit(p.id, { type: "me", role, caught, items, hideUntil, hideReady, dashUntil, dashReady, frozenUntil, pointer });
+  }
+  #place(p, effect = false) { p.epoch++; p.bot?.reset(); this.emit(p.id, { type: "place", epoch: p.epoch, m: p.m, x: p.x, y: p.y, effect }); }
+  #note(p, text) { this.emit(p.id, { type: "note", text }); }
+  #say(p, text) { this.emit(p.id, { type: "say", text }); }
+}
+
