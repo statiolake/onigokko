@@ -95,12 +95,12 @@ export class Ui {
     });
   }
 
-  /** 全体マップ。閉じるまで待つ */
-  atlas() {
+  /** 全体マップ。閉じるまで待つ。onpress には、押した位置を渡す */
+  atlas(onpress) {
     $("atlas").hidden = false;
     return new Promise((resolve) => {
       const close = () => { this.clear(); resolve(); };
-      $("atlas").onclick = close;
+      $("atlas").onclick = (e) => { onpress(e); close(); };
       this.window = { key: (name) => { if (["ok", "cancel", "map"].includes(name)) { playSe("cancel"); close(); } } };
     });
   }

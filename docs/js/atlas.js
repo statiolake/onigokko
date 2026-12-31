@@ -48,6 +48,8 @@ function thumbnail(world, m, chips) {
   return c;
 }
 
+const REACH = 32; // 点を押したとみなす近さ
+
 export class Atlas {
   constructor(canvas, world, tiles) {
     Object.assign(this, { canvas, world, tiles });
@@ -87,9 +89,10 @@ export class Atlas {
     return c;
   }
 
-  /** marks は { m, x, y, color, name? }。先頭 (自分か、見ている相手) は輪で強調する */
+  /** marks は { id?, m, x, y, color, name? }。先頭 (自分か、見ている相手) は輪で強調する */
   draw(marks, now) {
     this.base ??= this.#base();
+    this.marks = marks;
     const g = this.canvas.getContext("2d"), [first] = marks;
     g.drawImage(this.base, 0, 0);
     for (const mark of marks.toReversed()) this.#dot(g, mark, 9);
@@ -97,6 +100,17 @@ export class Atlas {
     for (const { m, x, y, name, color } of marks) if (name) { const [cx, cy] = this.#at(m, x + 1, y + 1); this.#text(g, name, cx, cy - 22, color); }
     const [x, y] = this.#at(first.m, first.x + 1, first.y + 1), k = (now % 1200) / 1200;
     g.strokeStyle = "#fff"; g.globalAlpha = 1 - k; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 10 + k * 26, 0, 7); g.stroke(); g.globalAlpha = 1;
+  }
+
+  /** 画面のその位置にいる人の id。点か名前の近くを押せばよい。いなければ undefined */
+  hit({ clientX, clientY }) {
+    const box = this.canvas.getBoundingClientRect(), k = this.canvas.width / box.width, px = (clientX - box.left) * k, py = (clientY - box.top) * k;
+    let best = REACH, found;
+    for (const { id, m, x, y, name } of this.marks) {
+      const [cx, cy] = this.#at(m, x + 1, y + 1), d = Math.min(Math.hypot(px - cx, py - cy), name ? Math.hypot(px - cx, py - cy + 22) : Infinity);
+      if (id !== undefined && d < best) { best = d; found = id; }
+    }
+    return found;
   }
 
   #dot(g, { m, x, y, color }, r) {

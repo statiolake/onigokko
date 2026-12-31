@@ -39,7 +39,7 @@ export class Replay {
 
   /** その時刻から見る。途中の知らせは、画面の状態に関わるものだけ流す */
   seek(t) {
-    const { data } = this, watch = this.play?.watch ?? 0;
+    const { data } = this, watch = this.play?.watch ?? null;
     this.play = new Play({ ...this.screen, link: { send() {} }, start: { ...data.start, you: null } });
     this.play.watch = watch;
     this.t = t;
