@@ -113,5 +113,13 @@ export class Ui {
     li.onanimationend = () => li.remove();
     while ($("notes").children.length > 4) $("notes").firstChild.remove();
   }
-  clearNotes() { $("notes").replaceChildren(); }
+  /** 右上の記録に、だれがだれをつかまえたかを足す */
+  caught(by, name) {
+    const li = document.createElement("li"), bold = (textContent) => Object.assign(document.createElement("b"), { textContent });
+    li.append(bold(by), " → ", bold(name));
+    $("log").append(li);
+    li.onanimationend = () => li.remove();
+    while ($("log").children.length > 6) $("log").firstChild.remove();
+  }
+  clearNotes() { $("notes").replaceChildren(); $("log").replaceChildren(); }
 }

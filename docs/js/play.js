@@ -82,7 +82,8 @@ export class Play {
     playSe("caught");
     if (id === this.id) this.#shout("つかまった！");
     if (id === this.id && this.settings.caught === "watch") this.#abort();
-    this.ui.note(`${name(id)}が${name(by)}につかまった！${this.settings.caught === "join" ? "追う側に加わります。" : ""}`);
+    if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
+    this.ui.caught(name(by), name(id));
   }
 
   get #phaseNow() { return this.t < 0 ? "よーい..." : this.t < HEAD_START ? "スタート！" : "追跡開始！"; }
@@ -393,9 +394,10 @@ export class Play {
     this.atlas.draw([first, ...rest], now, scans);
   }
 
-  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、左下の次回スキャンだけ。ほかの出来事は右下に短く出す (ui.note) */
+  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、左下の次回スキャン、右上の逃走者の人数。つかまえた記録は右上に、ほかの出来事は右下に短く出す (ui.caught, ui.note) */
   #hud() {
     const { t } = this, set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+    set("runners", `逃走者 ${[...this.states.values()].filter(({ flags }) => !(flags & (FLAG.caught | FLAG.chaser))).length}人`);
     set("countdown", t >= 0 && t < HEAD_START ? String(Math.ceil((HEAD_START - t) / 1000)) : "");
     $("countdown").classList.toggle("waiting", this.me.role === "chaser"); // 待つ側には中央に出す
     const frozen = t >= 0 && !this.over && !this.me.caught && t < this.me.frozenUntil;
