@@ -223,11 +223,14 @@ export class Runner {
   /** race で通れたうちの、待てる所 [{ s, m, area, score }] */
   #havens(count, clues) {
     const { own, open, bot } = this, { nav, pursuit } = bot, all = [];
+    // 開幕とワープ切れのときは、船を待たずに逃げられる出口が複数ある場所を優先する
+    const needExits = bot.opponents.length > 1 && (bot.t < HEAD_START || bot.items[ITEM.warp] === 0);
     for (let i = 0; i < count; i++) {
       const s = open[i], { m, area, door } = nav.spots[s];
       if (door || area < 0 || own[s] < seconds(4)) continue;
       const score = clues.reduce((a, d) => Math.min(a, d[area]), seconds(AMPLE)) - seconds(TRAFFIC_COST) * Math.min(1, pursuit.risk[s] * 10) - seconds(TRAP_COST) * pursuit.trap[s] - seconds(DOORSTEP_COST) * Math.max(0, 1 - this.doorstep[s] / seconds(DOORSTEP));
-      all.push({ s, m, area, score });
+      const trapped = needExits && nav.exitsOf[m].filter((e) => e.kind === "warp").length < 2;
+      all.push({ s, m, area, score: trapped ? score - seconds(40) : score });
     }
     return all;
   }
