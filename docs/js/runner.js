@@ -51,6 +51,8 @@ export class Runner {
   #items() {
     const { bot } = this, { t, level } = bot, enemy = bot.visible[0], gap = enemy ? far(bot, enemy) : Infinity;
     if (!level.sharp) return gap < 14 && bot.use(ITEM.acid);
+    // 相手が一人なら、開幕にBGMが鳴ったところで止めれば後続に追いつかれる心配がない
+    if (bot.opponents.length === 1 && bot.alarm && t < HEAD_START + 25_000 && bot.use(ITEM.acid)) return true;
     const calm = this.#calm();
     // 飛び先の見込みを知るため、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
     if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readScans();

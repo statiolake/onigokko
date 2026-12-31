@@ -9,7 +9,7 @@ const PLACES = 300; // 相手の居場所の見当を、いくつの「もしも
 const TRAVEL = 90; // 相手が一度に移る遠さの見込み (秒)
 const PATIENCE = 25; // 見つかるのがこれだけ遅れると、価値が e 分の 1 になる (秒)
 const GLANCE = 20_000; // 全体マップを見る間隔
-const SHARE = 0.4; // 仲間のほうが早く着く所へ、自分も行くことの価値
+const SHARE = 0.12; // 仲間のほうが早く着く所へ、自分も行くことの価値
 const LEAD = 8; // いったん向かった所は、仲間がこれだけ早く着けるようになるまで譲らない (秒)
 const SHY = 0.25; // 隠れている見込みがこれより低いときに、ドローンを飛ばす
 const REST = 0.5; // 向かった先にいなかったときの、続きの探しやすさを見込む割合
@@ -275,7 +275,7 @@ export class Chaser {
   think() {
     const { bot } = this;
     this.#recall();
-    // 最初の定時スキャンまでは、出発時にスキャンされた仲間の位置へワープしてくる相手を待つ
+    // 最初の定時スキャンまでは、自分がスキャンされた場所に戻ってワープを待つ
     if (this.guard && bot.t < this.guard.until && bot.m === this.guard.m && !bot.alarm && !bot.visible.length) {
       if (bot.spot !== this.guard.spot) bot.go(this.guard.spot);
       bot.plan = "ワープを待ち伏せ";
@@ -298,17 +298,18 @@ export class Chaser {
       return false;
     }
     if (this.port === undefined) {
-      // 仲間と番号順に分担し、相手を最後に見た側の船着き場へ急ぐ
+      // 仲間とは番号順に北と島へ分かれる。単独なら最後に相手を見た側へ
       const rank = [...bot.friends.keys()].filter((id) => id < bot.id).length;
-      if (rank === 3) { // 4人目は開始地点を守る
-        this.port = null;
-        this.guard = { m: bot.m, spot: bot.spot, until: bot.nextScan };
-        return true;
-      }
-      const target = bot.opponents[rank];
-      const last = bot.memory.get(target);
-      const east = last?.m === bot.m && last.x !== undefined ? last.x > bot.x : rank % 4 === 1;
+      const last = bot.memory.get(bot.opponents[0]);
+      const east = bot.friends.size ? rank % 2 === 1 : last?.m === bot.m && last.x > bot.x;
       this.port = east ? 19 : 17;
+      this.sentry = rank >= 2; // 両方の道に先頭がいるとき、後続はスキャンされたら待ち伏せに回る
+    }
+    if (this.sentry && bot.exposed >= HEAD_START) {
+      this.guard = { m: bot.m, spot: bot.spot, until: bot.nextScan };
+      this.port = null;
+      bot.go();
+      return true;
     }
     if (bot.alarm) bot.use(ITEM.acid); // 相手が隠れる前に足を止める
     if (!bot.moving) {
