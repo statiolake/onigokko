@@ -135,6 +135,18 @@ test("CPUは、仲間の居場所を画面か全体マップで知る。相手�
   assert.deepEqual([a.bot.friends.get(b.id).m, a.bot.friends.has(r.id), a.bot.memory.get(r.id)?.m], [3, false, undefined]);
 });
 
+test("CPUに見えるのは、人の画面に映る範囲。マップの端では、カメラが止まるぶん反対側が広く見える", () => {
+  const chaser = setup(["runner", "chaser"], { cpu: "hard" }).g.players[1];
+  const see = (from, to) => { Object.assign(chaser, from); return chaser.bot.sees(to); };
+  // 島国は 200×120 半マス
+  assert.equal(see({ m: 19, x: 0, y: 60 }, { m: 19, x: 79, y: 60 }), true, "左端からは、右へ画面いっぱい");
+  assert.equal(see({ m: 19, x: 0, y: 60 }, { m: 19, x: 81, y: 60 }), false);
+  assert.equal(see({ m: 19, x: 198, y: 60 }, { m: 19, x: 121, y: 60 }), true, "右端からは、左へ画面いっぱい");
+  assert.equal(see({ m: 19, x: 100, y: 60 }, { m: 19, x: 139, y: 89 }), true, "中央では、自分のまわり");
+  assert.equal(see({ m: 19, x: 100, y: 60 }, { m: 19, x: 145, y: 60 }), false);
+  assert.equal(see({ m: 8, x: 2, y: 2 }, { m: 8, x: 57, y: 28 }), true, "画面より小さいマップは全部");
+});
+
 test("違うマップなら同じ座標でも捕まらない", () => {
   const { g, of } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50); go(g, 1, 2, 50, 50);

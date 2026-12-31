@@ -1,5 +1,7 @@
 // マップと人を 640×480 の画面に描く。
-const T = 16, VIEW = { w: 640, h: 480 };
+import { VIEW as HALVES, cameraAt } from "./world.js";
+
+const T = 16, VIEW = { w: HALVES.w * T / 2, h: HALVES.h * T / 2 };
 const COL = { 2: [0, 0], 4: [0, 1], 6: [0, 2], 8: [0, 3], 1: [3, 0], 3: [3, 1], 7: [3, 2], 9: [3, 3] };
 const WALK = [0, 1, 2, 1];
 
@@ -30,9 +32,7 @@ export class Renderer {
 
   /** actors: [{ x, y, z, d, mv, chara | tile, alpha, name, color }] */
   draw({ map: m, actors, focus, now, pointer, fade }) {
-    const { g } = this, width = m.w * T, height = m.h * T;
-    const cam = (at, view, size) => Math.round(size <= view ? (size - view) / 2 : Math.max(0, Math.min(size - view, at - view / 2)));
-    const cx = cam((focus.x + 1) * 8, VIEW.w, width), cy = cam((focus.y + 1) * 8, VIEW.h, height);
+    const { g } = this, [cx, cy] = cameraAt(m, focus).map((v) => Math.round(v * T / 2));
     g.globalAlpha = 1;
     g.fillStyle = "#101014";
     g.fillRect(0, 0, VIEW.w, VIEW.h);

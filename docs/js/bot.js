@@ -5,16 +5,15 @@ import { PER_SECOND } from "./nav.js";
 import { Pursuit } from "./pursuit.js";
 import { Runner } from "./runner.js";
 import { Chaser } from "./chaser.js";
-import { dirOf } from "./world.js";
+import { dirOf, onScreen } from "./world.js";
 
-/** think: 考え直す間隔。notice: 薄くなった相手に気付ける近さ (半マス)。items: アイテムを使う間隔 (0 は使わない)。press: キーを 1 つ押す時間。read: 文章を 1 枚読む時間。sharp: 手持ちの全部を惜しまず使う */
+/** think: 考え直す間隔。sight: 画面の広さの倍率。notice: 薄くなった相手に気付ける近さ (半マス)。items: アイテムを使う間隔 (0 は使わない)。press: キーを 1 つ押す時間。read: 文章を 1 枚読む時間。sharp: 手持ちの全部を惜しまず使う */
 export const LEVELS = {
   easy: { name: "よわい", speed: 0.8, think: 900, sight: 0.6, notice: 6, items: 0, press: 400, read: 1500, sharp: false },
   normal: { name: "ふつう", speed: 0.92, think: 500, sight: 1, notice: 16, items: 60_000, press: 250, read: 900, sharp: false },
   hard: { name: "つよい", speed: 1, think: 250, sight: 1, notice: 28, items: 0, press: 120, read: 450, sharp: true },
 };
 export const ITEM = { acid: 25, warp: 26, drone: 28, pointer: 29 };
-const SIGHT = { x: 40, y: 30 }; // 人の画面に入る範囲 (半マス)
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
 const JUMP_HEIGHT = 2;
 const WAVER = 0.4; // 人の間合いのばらつき。考え直す間隔とキーを打つ速さが、平均を中心にこの幅で揺れる
@@ -256,7 +255,7 @@ export class Bot {
   }
 
   // ---- 見る ----
-  sees(at) { return at.m === this.m && Math.abs(at.x - this.x) <= SIGHT.x * this.level.sight && Math.abs(at.y - this.y) <= SIGHT.y * this.level.sight; }
+  sees(at) { return at.m === this.m && onScreen(this.nav.world.maps[this.m], this, at, this.level.sight); }
 
   /** 薄い相手も、見えていたなら目で追える。見失っていたら、近づかないと気付けない */
   #notices(q, tracking) {

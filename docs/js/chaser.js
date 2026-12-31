@@ -3,6 +3,7 @@ import { HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
 import { FAR, PER_SECOND } from "./nav.js";
 import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
+import { onScreen } from "./world.js";
 
 const PLACES = 300; // 相手の居場所の見当を、いくつの「もしも」で持つか
 const TRAVEL = 90; // 相手が一度に移る遠さの見込み (秒)
@@ -19,8 +20,6 @@ const SLACK = 7_000; // 逆算した時刻より、これだけ早く隠れる�
 const HIDE_WHEN_LOST = 0.5; // 見失ったときに隠れている見込み
 
 const late = (d) => Math.exp(-d / seconds(PATIENCE)); // 道のり d の先で見つけることの価値
-
-const inView = (a, b, sight) => Math.abs(a.x - b.x) <= 36 * sight && Math.abs(a.y - b.y) <= 27 * sight;
 
 /** 区画どうしの道のり。地図ごとに 1 度だけ作る */
 class Roads {
@@ -349,7 +348,7 @@ export class Chaser {
       const at = areas[g].m, w = after[g];
       let sum = 0;
       if (at !== m) sum = byMap[at]; // 別のマップは、入れば BGM でいるかどうかが分かる
-      for (const a of inMap[at]) sum += (at === m && inView(areas[a], areas[g], bot.level.sight) ? mass[a] : 0) + (veil[a] && far(areas[a], areas[g]) < bot.level.notice ? veil[a] : 0);
+      for (const a of inMap[at]) sum += (at === m && onScreen(nav.world.maps[at], areas[g], areas[a], bot.level.sight) ? mass[a] : 0) + (veil[a] && far(areas[a], areas[g]) < bot.level.notice ? veil[a] : 0);
       let next = 0; // いなかったときの、次の行き先
       for (let k = 0; k < byMap.length; k++) if (k !== at) next = Math.max(next, byMap[k] * w[k]);
       return (sum + REST * next) * late(near[g]) * (mates.some((d) => d[g] + slack < near[g]) ? SHARE : 1);

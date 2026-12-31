@@ -2,12 +2,12 @@
 // 表は 1 組 1 バイト。HORIZON なら、その手数のあいだは逃げ切れる。
 import { SPEED } from "./rules.js";
 import { CELL, PER_SECOND } from "./nav.js";
+import { onScreen } from "./world.js";
 
 /** 1 手の秒数。逃げる側がマスをひとつ進む時間 */
 export const TURN = CELL / SPEED.normal;
 export const HORIZON = 28; // 約 15 秒。ダッシュ 1 回分
 const LONG = 60; // マップから出られるかを見る手数。約 32 秒
-const VIEW = { x: 40, y: 30 };
 
 /** 32 × 32 のブロックごとに、ビットの行列を転置する */
 function transpose(from, to, n, W) {
@@ -111,14 +111,14 @@ export class Pursuit {
   /** 待つ場所の危なさ。risk: 歩き回る追う側の画面に入る割合。trap: 袋小路になる割合 */
   #rate() {
     const { size: n, next, leave } = this, at = this.nav.spots, places = at.length, flow = this.#traffic();
-    const sees = (a, b) => a.m === b.m && Math.abs(a.x - b.x) <= VIEW.x && Math.abs(a.y - b.y) <= VIEW.y;
+    const sees = (a, b) => a.m === b.m && onScreen(this.nav.world.maps[a.m], a, b); // a の画面に b が入る
     const from = at.map(() => []);
     next.forEach((to, a) => to.forEach((b, k) => { if (b < places && a !== b && flow[a][k]) from[b].push([a, flow[a][k]]); }));
     const byMap = Map.groupBy(at.keys(), (i) => at[i].m);
     this.risk = Float64Array.from(at, (r, i) => {
       let risk = 0;
-      for (const c of byMap.get(r.m)) if (sees(r, at[c])) for (const [b, f] of from[c]) {
-        if (b >= places || !sees(r, at[b])) risk += f;
+      for (const c of byMap.get(r.m)) if (sees(at[c], r)) for (const [b, f] of from[c]) {
+        if (b >= places || !sees(at[b], r)) risk += f;
       }
       return risk;
     });

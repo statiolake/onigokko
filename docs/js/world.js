@@ -6,6 +6,17 @@ import { PLACES } from "./places.js";
 export const DIRS = { 1: [-1, 1], 2: [0, 1], 3: [1, 1], 4: [-1, 0], 6: [1, 0], 7: [-1, -1], 8: [0, -1], 9: [1, -1] };
 export const dirOf = (dx, dy) => 5 + Math.sign(dx) - 3 * Math.sign(dy);
 
+/** 画面に入る広さ (半マス) */
+export const VIEW = { w: 80, h: 60 };
+const edge = (at, view, size) => (size <= view ? (size - view) / 2 : Math.max(0, Math.min(size - view, at + 1 - view / 2)));
+/** at にいる人を映す画面の左上 [x, y]。マップの端では止まり、画面より小さいマップは中央に置く。scale: 画面の広さの倍率 */
+export const cameraAt = (m, at, scale = 1) => [edge(at.x, VIEW.w * scale, m.W), edge(at.y, VIEW.h * scale, m.H)];
+/** from にいる人の画面に to が入るか */
+export function onScreen(m, from, to, scale = 1) {
+  const [x, y] = cameraAt(m, from, scale);
+  return to.x + 1 >= x && to.x + 1 <= x + VIEW.w * scale && to.y + 1 >= y && to.y + 1 <= y + VIEW.h * scale;
+}
+
 const EXIT_BIT = { 2: 1, 4: 2, 6: 4, 8: 8 };
 
 export class World {
