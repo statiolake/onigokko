@@ -55,6 +55,8 @@ function connect(to) {
   link.onclose = () => { leave(); throw new Error("ホストとの接続が切れました。"); };
 }
 function leave() { link = null; play = null; ui.clear(); show("title"); playBgm("title"); }
+// 部屋はリロードすると戻れないので、離れる前にブラウザに確認させる
+addEventListener("beforeunload", (e) => { if (link) e.preventDefault(); });
 
 function receive(msg) {
   switch (msg.type) {
