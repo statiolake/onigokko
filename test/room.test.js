@@ -120,3 +120,20 @@ test("24人まで入れる。キャラクターは、全部を人が使うまで
   const at = room.game.players.map((p) => `${p.x},${p.y}`);
   assert.equal(new Set(at).size, 24, "開始位置が重なっている");
 });
+
+test("控えから部屋を作り直しても、同じ人が同じ席にいる。間に抜けた人は消える", async () => {
+  const old = new Room(world, nav), a = await joined(old, "A"), b = await joined(old, "B");
+  old.addCpu("hard");
+  a.link.send({ type: "pick", chara: 3 });
+  await settle();
+  old.setRole(2, "watcher"); old.setSettings({ limit: 0 });
+  const room = new Room(world, nav);
+  room.resume(JSON.parse(JSON.stringify(old.save())), new Map([[1, a.theirs], [2, Object.assign(b.theirs, { closed: true })]]));
+  a.link.send({ type: "join", name: "A" });
+  await settle();
+  const { members, settings } = a.last("lobby");
+  assert.deepEqual(members.map((m) => [m.id, m.name, m.role, m.cpu]), [[1, "A", "runner", null], [3, "CPU1", old.members[2].role, "hard"]]);
+  assert.deepEqual([members[0].chara, settings.limit, a.last("welcome").you], [3, 0, 1]);
+  room.addCpu("easy");
+  assert.equal(room.members.at(-1).id, 4);
+});

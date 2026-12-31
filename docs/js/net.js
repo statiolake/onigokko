@@ -28,12 +28,13 @@ export async function decode(kind, text) {
 class PeerLink {
   constructor(pc) {
     this.pc = pc;
-    this.onmessage = null;
+    this.waiting = []; // 受け取る相手がいない間 (ゲームの読み込み直し中) に届いたもの
+    this.receiver = null;
     this.onclose = null;
     this.closed = false;
     this.main = pc.createDataChannel("main", { negotiated: true, id: 0 });
     this.fast = pc.createDataChannel("fast", { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
-    for (const ch of [this.main, this.fast]) ch.onmessage = (e) => this.onmessage(JSON.parse(e.data));
+    for (const ch of [this.main, this.fast]) ch.onmessage = (e) => { this.waiting.push(JSON.parse(e.data)); this.#deliver(); };
     this.opened = new Promise((resolve, reject) => {
       this.main.onopen = resolve;
       this.fail = reject;
@@ -42,6 +43,10 @@ class PeerLink {
     pc.onconnectionstatechange = () => { if (pc.connectionState === "failed" && this.main.readyState === "open") this.close(); };
     addEventListener("pagehide", () => pc.close());
   }
+
+  get onmessage() { return this.receiver; }
+  set onmessage(receiver) { this.receiver = receiver; queueMicrotask(() => this.#deliver()); }
+  #deliver() { while (this.receiver && this.waiting.length) this.receiver(this.waiting.shift()); }
 
   send(msg, fast = false) {
     const ch = fast ? this.fast : this.main;

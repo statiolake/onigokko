@@ -32,6 +32,8 @@ WebRTCで対戦するブラウザゲーム。最大24人。CPUも追加できる
 2. 受け取った人が開いて参加し、出てきた返事コードをホストに送る。
 3. ホストが返事コードを貼って「つなぐ」を押す。
 
+ロビーの「全員のゲームを最新版にする」で、つないだまま公開中の最新版に切り替わる。
+
 中継サーバー（TURN）は使わないので、回線の組み合わせによってはつながらない。
 招待コードと返事コードには接続先のIPアドレスが含まれるため、遊ぶ相手にだけ送ること。
 
@@ -55,6 +57,7 @@ GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` �
 - `docs/js/runner.js`、`chaser.js`: 逃げる側と追う側の作戦
 - `docs/js/nav.js`、`pursuit.js`: 地図の距離表と、追いかけっこの先読み
 - `docs/js/replay.js`: リプレイの記録と再生
+- `docs/index.html`、`docs/js/shell.js`: 外側のページ。接続を持ち、`docs/game.html` を枠の中で動かす
 - `docs/js/net.js`、`room.js`: 接続と、ホストが持つ部屋
 - `docs/js/play.js`、`render.js`、`atlas.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
 

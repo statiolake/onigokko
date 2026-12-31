@@ -10,19 +10,24 @@ import { Replay, openReplay } from "./replay.js";
 import { Input } from "./input.js";
 import { LEVELS, pursuitOf } from "./bot.js";
 import { MAX_PLAYERS, ROLE, SEAT } from "./rules.js";
-import { answerInvite, createInvite, decode, loopback } from "./net.js";
+import { decode, loopback } from "./net.js";
 import { playBgm, playSe, setMuted } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
 
+// 回線は外側のページ (shell.js) が持つ。直接開かれたら、そちらから開き直す
+if (parent === window) { location.replace("./"); await new Promise(() => {}); }
+const { shell } = parent;
+
 // ---- エラーの表示。閉じるか、次のエラーに替わるまで消えない ----
 function report(error) {
-  $("error-text").textContent = error instanceof Error ? error.message : String(error);
+  $("error-text").textContent = error?.message ?? String(error); // 外側のページのエラーは instanceof では見分けられない
   $("error").hidden = false;
   console.error(error);
 }
 addEventListener("error", (e) => report(e.error ?? e.message));
 addEventListener("unhandledrejection", (e) => report(e.reason));
+shell.report = report;
 $("error-close").onclick = () => { $("error").hidden = true; };
 
 const show = (screen) => { for (const id of ["loading", "title", "lobby", "game"]) $(id).hidden = id !== screen; document.body.dataset.screen = screen; $(screen === "game" ? "corner" : "toast").append($("notes")); };
@@ -36,7 +41,7 @@ const load = async (path) => {
 const [data, tiles, chars] = await Promise.all([load("assets/world.json"), loadImage("assets/tiles.png"), loadImage("assets/chars.png"), document.fonts.load("12px PixelMplus12", "鬼")]);
 const world = new World(data);
 const renderer = new Renderer($("screen"), world, tiles, chars), atlas = new Atlas($("atlas"), world, tiles), ui = new Ui();
-let link = null, room = null, you = null, lobby = null, play = null, replay = null;
+let link = null, room = null, you = null, lobby = null, play = null, replay = null, refreshing = false;
 
 const input = new Input((key) => play?.press(key));
 
@@ -51,24 +56,25 @@ const el = (tag, props = {}, ...children) => { const e = Object.assign(document.
 // ---- 部屋とのやりとり。ホストも参加者も同じ ----
 function connect(to) {
   link = to;
+  shell.inRoom = true;
   link.onmessage = receive;
   link.onclose = () => { leave(); throw new Error("ホストとの接続が切れました。"); };
 }
-function leave() { link = null; play = null; ui.clear(); show("title"); playBgm("title"); }
-// 部屋はリロードすると戻れないので、離れる前にブラウザに確認させる
-addEventListener("beforeunload", (e) => { if (link) e.preventDefault(); });
+function leave() { link = null; shell.inRoom = false; play = null; ui.clear(); show("title"); playBgm("title"); }
 
 function receive(msg) {
   switch (msg.type) {
     case "welcome": you = msg.you; return;
     case "refused": link.onclose = null; link.close(); leave(); throw new Error(msg.text);
-    case "lobby": lobby = msg; if (!play) { show("lobby"); drawLobby(); } return;
+    case "lobby": lobby = msg; if (!play && !refreshing) { show("lobby"); drawLobby(); } return;
     case "note": return ui.note(msg.text);
     case "start":
       play = new Play({ world, renderer, atlas, ui, input, link, start: msg, quit: room && (() => room.toLobby()) });
       $("result").hidden = true;
       show("game");
+      window.focus(); // 枠の外が選ばれていても、キーを受け取る
       return;
+    case "refresh": return refresh();
     case "toLobby": play = null; ui.clear(); show("lobby"); playBgm("title"); return;
     case "end": play.receive(msg); return drawResult(msg);
     default: return play?.receive(msg); // ロビーに戻った直後に届く、終わった試合の連絡は捨てる
@@ -90,7 +96,7 @@ $("title-form").onsubmit = async (e) => {
 };
 $("answer").onclick = () => { if ($("title-form").reportValidity()) { enter(); return answer(); } };
 
-const fromLink = new URLSearchParams(location.hash.slice(1)).get("i");
+const fromLink = new URLSearchParams(parent.location.hash.slice(1)).get("i");
 if (fromLink) { $("invite-in").value = fromLink; $("host").hidden = true; $("ask").hidden = true; $("join-open").textContent = "招待された部屋に参加"; }
 
 async function busy(button, work) {
@@ -99,7 +105,7 @@ async function busy(button, work) {
 }
 
 const answer = () => busy($("join-open"), async () => {
-  const name = myName(), { link: to, code } = await answerInvite($("invite-in").value);
+  const name = myName(), { link: to, code } = await shell.answerInvite($("invite-in").value);
   to.onmessage = receive;
   $("reply-out").value = code;
   const waiting = (on) => { $("title-form").hidden = on; $("reply").hidden = !on; $("ask").hidden = on || !!fromLink; $("join").hidden = !on && !!fromLink; };
@@ -112,13 +118,62 @@ const answer = () => busy($("join-open"), async () => {
 async function host() {
   show("loading");
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); // 「読み込み中」を描いてから、CPU の地図を作る (2 秒ほど)
+  const seat = openRoom();
+  room.connect(seat);
+  link.send({ type: "join", name: myName() });
+}
+
+/** 部屋を作り、自分をつなぐ。部屋の側の回線を返す */
+function openRoom() {
   const nav = new Nav(world), [mine, theirs] = loopback();
   pursuitOf(nav);
   room = new Room(world, nav);
   connect(mine);
-  room.connect(theirs);
-  link.send({ type: "join", name: myName() });
   startClock();
+  return theirs;
+}
+
+// ---- つないだまま、最新版にする ----
+/** 使っているファイルの手元の写しを最新にしてから、枠を読み込み直す。部屋は外側のページに預ける */
+async function refresh() {
+  refreshing = true;
+  show("loading");
+  try {
+    const used = performance.getEntriesByType("resource").map((e) => e.name).filter((url) => url.startsWith(location.origin) && !url.endsWith(".mp3")); // BGM は大きいので、ブラウザに任せる
+    await Promise.all([...new Set([location.href, ...used])].map(async (url) => {
+      const res = await fetch(url, { cache: "no-cache" });
+      if (!res.ok && res.status !== 404) throw new Error(`${url} を読み込めませんでした (${res.status})`); // 404 は、最新版で使わなくなったファイル
+      await res.arrayBuffer();
+    }));
+  } catch (error) {
+    refreshing = false;
+    if (link) { show("lobby"); drawLobby(); }
+    throw new Error("最新版を読み込めませんでした。ネットワークの状態を確認して、もう一度試してください。", { cause: error });
+  }
+  if (!link) return; // 読み込んでいる間にホストが抜けた
+  const links = room ? new parent.Map(room.members.filter((m) => m.link && m.id !== you).map((m) => [m.id, m.link])) : new parent.Map([[null, link]]);
+  shell.kept = { state: JSON.stringify({ name: myName(), you, room: room?.save() ?? null }), links };
+  for (const l of links.values()) l.onmessage = l.onclose = null;
+  location.reload();
+}
+
+/** 預けた部屋に戻る */
+async function resume({ state, links }) {
+  const { name, you: id, room: saved } = JSON.parse(state);
+  $("name").value = name;
+  if (saved) {
+    you = id;
+    links.set(id, openRoom());
+    room.resume(saved, links);
+  } else {
+    connect(links.get(null));
+    if (link.closed) return link.onclose();
+    link.send({ type: "join", name });
+  }
+  try { await playBgm("title"); } catch (error) {
+    if (error.name !== "NotAllowedError") throw error;
+    addEventListener("pointerdown", () => { if (!play) playBgm("title"); }, { once: true }); // 触るまで鳴らせないブラウザ
+  }
 }
 
 /** 試合の時計。裏のタブでも止まらないよう Worker で刻む */
@@ -134,21 +189,21 @@ function startClock() {
 }
 
 // ---- 招待 (ホスト) ----
-const invites = new Map();
+const { invites } = shell;
 $("invite-make").onclick = () => busy($("invite-make"), async () => {
-  const invite = await createInvite();
+  const invite = await shell.createInvite();
   invites.set(invite.id, invite);
   $("invite-out").value = invite.code;
   $("reply-in").value = "";
   $("invite").hidden = false;
 });
-$("accept").onclick = () => busy($("accept"), async () => {
+$("accept").onclick = () => busy($("accept"), () => busy($("refresh"), async () => {
   const reply = await decode("reply", $("reply-in").value), invite = invites.get(reply.id);
   if (!invite) throw new Error("この返事に合う招待が見つかりません。もう使ったか、別の部屋への返事です。招待コードを作り直してください。");
   invites.delete(reply.id);
   $("invite").hidden = true;
   room.connect(await invite.accept(reply));
-});
+}));
 
 const copy = async (button, text) => {
   await navigator.clipboard.writeText(text);
@@ -158,7 +213,7 @@ const copy = async (button, text) => {
   setTimeout(() => { button.textContent = label; button.disabled = false; }, 1_500);
 };
 $("invite-copy").onclick = (e) => copy(e.target, $("invite-out").value);
-$("invite-link").onclick = (e) => copy(e.target, `${location.origin}${location.pathname}#i=${$("invite-out").value}`);
+$("invite-link").onclick = (e) => copy(e.target, `${parent.location.origin}${parent.location.pathname}#i=${$("invite-out").value}`);
 $("reply-copy").onclick = (e) => copy(e.target, $("reply-out").value);
 for (const id of ["invite-out", "reply-out"]) $(id).onfocus = (e) => e.target.select();
 
@@ -199,6 +254,7 @@ $("cpu-add").onclick = () => room.addCpu($("cpu-level").value);
 $("limit").onchange = (e) => room.setSettings({ limit: Number(e.target.value) });
 $("caught").onchange = (e) => room.setSettings({ caught: e.target.value });
 $("start").onclick = () => room.start();
+$("refresh").onclick = () => room.refresh();
 
 // ---- 結果 ----
 const minutes = (ms) => `${Math.floor(ms / 60_000)}分${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}秒`;
@@ -255,4 +311,6 @@ function frame(now) {
   if (replay) { replay.frame(dt, now); play = replay.play; if (!seeking) $("seek").value = replay.t; } else play?.frame(dt, now);
 }
 requestAnimationFrame(frame);
-show("title");
+const { kept } = shell;
+shell.kept = null;
+if (kept) await resume(kept); else show("title");

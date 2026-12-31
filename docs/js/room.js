@@ -17,10 +17,30 @@ export class Room {
   connect(link) {
     if (this.members.length >= MAX_PLAYERS) { link.onmessage = () => {}; link.send({ type: "refused", text: "部屋がいっぱいです。" }); return; } // 断った人が、入れたつもりで送ってくる参加の連絡は捨てる
     const member = { id: this.nextId++, name: "", chara: null, role: this.#fewerRole(), cpu: null, link, seq: 0 };
-    link.onmessage = (msg) => this.#receive(member, msg);
-    link.onclose = () => this.#leave(member);
     this.members.push(member);
+    this.#listen(member);
     return member.id;
+  }
+  #listen(member) {
+    member.link.onmessage = (msg) => this.#receive(member, msg);
+    member.link.onclose = () => this.#leave(member);
+  }
+
+  /** ゲームを読み込み直しても続けるための控え。回線は links で別に渡す */
+  save() {
+    const { settings, nextId, members, replay } = this;
+    return { settings, nextId, members: members.map(({ link, seq, ...member }) => member), replay: replay?.data ?? null };
+  }
+  /** links: 参加者の id -> 回線 */
+  resume({ settings, nextId, members, replay }, links) {
+    Object.assign(this.settings, settings);
+    this.nextId = nextId;
+    this.members = members.map((m) => ({ ...m, link: links.get(m.id) ?? null, seq: 0 }));
+    if (replay) { this.replay = new Recorder(replay.start); this.replay.data = replay; }
+    const people = this.members.filter((m) => m.link);
+    for (const m of people) this.#listen(m);
+    for (const m of people) if (m.link.closed) this.#leave(m); // 読み込み直しの間に抜けた
+    this.publish();
   }
 
   // ---- ホストの操作 ----
@@ -54,6 +74,8 @@ export class Room {
     this.game.begin();
     this.publish();
   }
+  /** 全員に、ゲームを最新版で読み込み直してもらう */
+  refresh() { if (!this.game) this.#send(null, { type: "refresh" }); }
   toLobby() { this.game = null; this.#send(null, { type: "toLobby" }); this.publish(); }
 
   tick(dt) {

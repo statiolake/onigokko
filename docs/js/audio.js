@@ -22,7 +22,7 @@ export async function playBgm(name) {
   const t = tracks.get(name);
   t.el.muted = muted;
   t.started = t.el.play();
-  await t.started;
+  try { await t.started; } catch (error) { if (current === name) current = null; throw error; } // 次に呼ばれたとき、もう一度鳴らす
 }
 
 export function setMuted(on) { muted = on; for (const t of tracks.values()) t.el.muted = on; }
