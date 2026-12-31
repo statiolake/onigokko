@@ -98,6 +98,7 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #choice-detail { margin-top: calc(10 * var(--u)); padding-top: calc(8 * var(--u)); border-top: calc(1 * var(--u)) solid var(--line); height: calc(2.8em + 9 * var(--u)); white-space: pre-wrap; color: var(--dim); font-size: calc(14 * var(--u)); }
 #result { display: grid; gap: calc(12 * var(--u)); place-content: center; justify-items: center; background: #0d141be6; }
 #result h2 { font-size: calc(36 * var(--u)); }
+#result-list { display: grid; gap: calc(8 * var(--u)); max-height: calc(290 * var(--u)); padding-inline: calc(12 * var(--u)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; white-space: nowrap; }
 #result li { display: flex; align-items: center; gap: calc(12 * var(--u)); }
 #result canvas { width: calc(30 * var(--u)); height: calc(36 * var(--u)); }
 #result span { color: var(--dim); }
