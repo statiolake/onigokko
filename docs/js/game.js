@@ -91,15 +91,18 @@ export class Game {
     this.#tell(p);
   }
 
+  /** 効いた相手を返す */
   use(id, item, targetId) {
     const p = this.get(id), rule = ITEMS[item];
     if (!rule || rule.keep) throw new Error(`使えないアイテム ${item}`);
     if (!this.running || p.caught || !(p.items[item] > 0)) return;
-    const target = rule.target ? this.get(targetId) : null;
+    const target = rule.target ? this.get(targetId) : rule.nearest ? this.#nearest(p) : null;
+    if (rule.nearest && !target) return this.#say(p, "同じマップに相手がいません。");
     if (target && (target.caught || target.role === p.role)) return this.#say(p, "その相手には使えません。");
     p.items[item]--;
     ({ 25: () => this.#freeze(p, target), 26: () => this.#scanWarp(p, target), 28: () => this.#drone(p, target), 29: () => this.#point(p, target) })[item]();
     this.#tell(p);
+    return target;
   }
 
   give(id, item) {
@@ -122,6 +125,11 @@ export class Game {
   }
 
   // ---- アイテムの効果 ----
+  /** 同じマップのいちばん近い相手。BGM と同じく、隠れている人は数えない */
+  #nearest(p) {
+    const gap = (q) => Math.hypot(q.x - p.x, q.y - p.y);
+    return this.opponents(p).filter((q) => q.m === p.m && !this.hidden(q)).reduce((best, q) => (best && gap(best) <= gap(q) ? best : q), null);
+  }
   #freeze(p, target) {
     target.frozenUntil = this.t + FREEZE;
     this.#note(target, "アシドメールの効果発動中...");

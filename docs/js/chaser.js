@@ -256,10 +256,12 @@ export class Chaser {
       const last = bot.memory.get(target);
       const east = last?.m === bot.m && last.x !== undefined ? last.x > bot.x : rank % 4 === 1;
       this.port = east ? 19 : 17;
+      // 一人で追うときは、追いついた後も足止めが残るよう、もっと近づいてから使う
+      const lead = bot.friends.size ? FREEZE : 2_000;
+      this.openingAt = HEAD_START + DASH.time - lead;
       this.openingTarget = target;
     }
-    // ダッシュの最後の数秒に足止めを重ね、追いついたところで捕まえる
-    if (this.openingTarget !== undefined && bot.t >= HEAD_START + DASH.time - FREEZE) {
+    if (this.openingTarget !== undefined && bot.t >= this.openingAt) {
       const target = this.openingTarget;
       this.openingTarget = undefined;
       if (bot.opponents.includes(target)) bot.use(ITEM.acid, target);

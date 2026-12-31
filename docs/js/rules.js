@@ -12,10 +12,10 @@ export const WARP_MIN_AGE = 30_000;
 /** 1 秒に進む歩数 (1 歩 = 半マス = 8px) */
 export const SPEED = { normal: 15, hide: 11.25, dash: 26.25 };
 
-/** count: 初期の所持数 (スキャナーは減らない)。target: 相手を 1 人選ぶ */
+/** count: 初期の所持数 (スキャナーは減らない)。target: 相手を 1 人選ぶ。nearest: 同じマップのいちばん近い相手に効く */
 export const ITEMS = {
   24: { name: "スキャナー", text: "相手の位置を取得できる。2分に1回更新される。", count: 1, keep: true },
-  25: { name: "アシドメール", text: "相手を数秒間動けなくする。", count: 1, target: true },
+  25: { name: "アシドメール", text: "同じマップにいる、いちばん近い相手を\n数秒間動けなくする。", count: 1, nearest: true },
   26: { name: "スキャナワープ", text: "相手の前回スキャン位置までワープできる。\n条件がいろいろあって、失敗時はなくなるので注意。", count: 3, target: true },
   28: { name: "ドローン", text: "相手の位置をスキャンしてくる。\n例のごとくハイディングは不可。", count: 5, target: true },
   29: { name: "ポインター", text: "相手の位置を指し示す。20秒間有効。\nハイディングは見破れない。", count: 3, target: true },

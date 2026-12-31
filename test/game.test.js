@@ -204,11 +204,28 @@ test("隠れている相手の位置はスキャン結果に載らない", () =>
   g.use(1, 26, 0); assert.match(of("say").at(-1).text, /不明/);
 });
 
+test("アシドメールは、同じマップの隠れていないいちばん近い相手に効き、いなければ減らない", () => {
+  const { g, of } = setup(["runner", "chaser", "chaser", "chaser", "runner"]);
+  run(g, HEAD_START + 100);
+  const held = () => g.players.filter((p) => g.t < p.frozenUntil).map((p) => p.id);
+  go(g, 0, 3, 50, 50); go(g, 1, 3, 50, 60); go(g, 2, 3, 50, 54); go(g, 3, 2, 48, 50); go(g, 4, 3, 50, 52);
+  g.use(0, 25);
+  assert.deepEqual(held(), [2]);
+  assert.equal(g.get(0).items[25], 0);
+
+  g.get(0).hideUntil = Infinity; g.get(4).hideUntil = Infinity;
+  g.use(1, 25);
+  assert.deepEqual(held(), [2]);
+  assert.match(of("say").at(-1).text, /相手がいません/);
+  assert.equal(g.get(1).items[25], 1);
+});
+
 test("アシドメールは5秒動きを止める", () => {
   const { g } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50);
   run(g, HEAD_START + 100);
-  g.use(0, 25, 1);
+  go(g, 1, 3, 50, 60);
+  g.use(0, 25);
   assert.ok(g.stuck(g.get(1)));
   run(g, g.t + 5_100);
   assert.ok(!g.stuck(g.get(1)));
