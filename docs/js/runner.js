@@ -1,5 +1,5 @@
 // 逃げる側の作戦。知れることとできることは、bot.js の Bot が全部。
-import { HEAD_START, HIDE, SPEED, WARP_MIN_AGE } from "./rules.js";
+import { HEAD_START, SPEED, WARP_MIN_AGE } from "./rules.js";
 import { FAR, PER_SECOND } from "./nav.js";
 import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
@@ -62,8 +62,9 @@ export class Runner {
     const near = bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < (q.dashing ? 22 : 13));
     if (enemy) return near && bot.use(ITEM.acid);
     if (bot.alarm) return !this.safe && this.#locate();
-    // 相手が複数なら出発地点で待ち伏せされても飛び先が分散するよう、走りだしてからスキャンする
+    // 開幕は番号順で先頭の一人だけが飛ばし、待ち伏せされるワープ先を増やさない
     if (this.#sprinting()) return false;
+    if (t < HEAD_START + 35_000 && [...bot.friends.keys()].some((id) => id < bot.id)) return false;
     return calm && !ready && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone);
   }
 
@@ -207,11 +208,10 @@ export class Runner {
     bot.approach(goal);
   }
 
-  /** 次の定時のスキャンまでに使い直せないなら、その直前まで取っておく。スキャンのあと 30 秒は、ワープでも逃げられない。ただし BGM が鳴ったら、もう相手が同じマップにいるので使う */
+  /** 定時スキャンは前後するので、目安の時刻まで待たずに隠れる */
   #hide() {
-    const { bot } = this, wait = bot.nextScan - bot.t;
-    if (bot.t < bot.hideReady || (!bot.alarm && wait > bot.level.think * 2 && wait < HIDE.time + HIDE.cool)) return;
-    bot.skill();
+    const { bot } = this;
+    if (bot.t >= bot.hideReady) bot.skill();
   }
 
   #thaw({ id }) { return this.thaws.get(id) ?? -Infinity; }
