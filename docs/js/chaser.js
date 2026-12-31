@@ -262,10 +262,11 @@ class Hunch {
   }
 }
 
-/** 隠れ始めの候補を1秒刻みで持つ。最初は開幕に近い時刻をやや重く見る。 */
+/** 隠れ始めと、次に隠れるまでの余分な待ち時間を1秒刻みで見積もる。最初は開幕に近い時刻をやや重く見る。 */
 class Rhythm {
   cycle = HIDE.time + HIDE.cool;
-  odds = Array.from({ length: this.cycle / 1_000 }, (_, i) => i * 1_000 <= HIDE.cool ? 1 : 0.1);
+  delays = [0, 1, 2, 3];
+  odds = this.delays.flatMap(() => Array.from({ length: this.cycle / 1_000 }, (_, i) => i * 1_000 <= HIDE.cool ? 1 : 0.1));
   last = -Infinity;
 
   watch(bot, scan) {
@@ -283,7 +284,8 @@ class Rhythm {
   }
 
   #phase(t, i) {
-    return (t - HEAD_START + this.cycle - i * 1_000) % this.cycle;
+    const n = this.cycle / 1_000, period = this.cycle + this.delays[Math.floor(i / n)] * 1_000;
+    return (t - HEAD_START + period - i % n * 1_000) % period;
   }
 
   #learn(t, hidden) {
