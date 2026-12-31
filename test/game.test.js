@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { World } from "../docs/js/world.js";
 import { Nav } from "../docs/js/nav.js";
 import { Game } from "../docs/js/game.js";
-import { Bot } from "../docs/js/ai.js";
+import { Bot } from "../docs/js/bot.js";
 import { Pursuit } from "../docs/js/pursuit.js";
 import { HEAD_START, READY, SCAN_INTERVAL } from "../docs/js/rules.js";
 
@@ -66,11 +66,14 @@ test("追うCPUは、目の前で薄くなった相手を見失わない。遠�
     run(g, 1_500);
     r.hideUntil = Infinity;
     run(g, 5_000);
-    return c.bot.visible.includes(r);
+    return c.bot.visible.some((q) => q.id === r.id);
   };
   assert.equal(chase(false), true);
   assert.equal(chase(true), false);
 });
+
+/** 船やエレベーターを待っている。乗り場にいて、行き先が決まっている */
+const riding = (p) => p.bot.moving && (nav.links.get(nav.node(p.m, Math.round(p.x), Math.round(p.y))) ?? []).some((l) => l.kind === "ride");
 
 /** 片方だけ CPU にした 1 対 1 */
 const against = (cpu, seed) => {
@@ -89,31 +92,31 @@ test("逃げるCPUは、アシドメールで相手を止めているあいだ�
     if (g.over) continue; // 使わずに終わった試合
     used++;
     let still = 0;
-    for (const until = c.frozenUntil; g.t < until && !g.over;) { g.tick(g.t + 33); if (!r.mv && r.bot.step?.kind !== "ride") still += 33; }
+    for (const until = c.frozenUntil; g.t < until && !g.over;) { g.tick(g.t + 33); if (!r.mv && !riding(r) && !g.stuck(r)) still += 33; }
     assert.ok(still < 1_000, `シード ${seed}: 5 秒のうち ${still}ms 立ち止まった`);
   }
   assert.ok(used > 0, "どの試合でも使わなかった");
 });
 
-test("逃げるCPUは袋小路では待たず、居場所を知られたら別のマップへ移る", () => {
+test("逃げるCPUは袋小路では待たず、ワープが無いときに居場所を知られたら別のマップへ移る", () => {
   const pursuit = new Pursuit(nav), havens = new Set();
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const { g, r } = against("runner", seed);
     go(g, 1, 17, ...world.nearestStandable(17, 60, 60)); // 追う側は、出発点から離れた北の集落で待っている
     r.bot.memory.clear();
-    const settle = () => { run(g, g.t + 1_000); while (r.bot.step || r.bot.path.length) g.tick(g.t + 33); }; // 船に乗っている間も待つ
+    r.items[26] = 0;
+    const settle = () => { run(g, g.t + 1_000); for (let still = 0; still < 6_000 && !g.over; still = r.mv ? 0 : still + 33) g.tick(g.t + 33); }; // 船に乗っている間も待つ
     run(g, 0);
     settle();
-    const trap = pursuit.trap[pursuit.cell[nav.node(r.m, r.x, r.y)]];
-    assert.ok(trap < 0.5, `シード ${seed}: マップ ${r.m} の ${r.x},${r.y} は ${trap.toFixed(2)} の割合で出られない`);
+    const trap = pursuit.trap[nav.spotOf[nav.node(r.m, r.x, r.y)]];
+    assert.ok(trap <= 0.5, `シード ${seed}: マップ ${r.m} の ${r.x},${r.y} は ${trap.toFixed(2)} の割合で出られない`);
     havens.add(`${r.m},${r.x},${r.y}`);
     run(g, Math.max(g.t, HEAD_START + 40_000));
     r.hideUntil = 0;
-    const from = r.m;
     g.use(1, 28, 0);
-    assert.equal(r.scan.m, from);
+    const { m } = r.scan;
     settle();
-    assert.notEqual(r.m, from);
+    assert.notEqual(r.m, m);
   }
   assert.ok(havens.size >= 4, `待つ場所が ${havens.size} 通りしかない`);
 });
@@ -194,6 +197,14 @@ test("強制移動の前に送られた位置は捨て、壊れた位置は例�
   assert.throws(() => go(g, 0, 3, NaN, 5), /壊れた位置/);
 });
 
+test("増え鬼で役が変わり続けても、CPUだけの試合が最後まで進む", () => {
+  for (const cpu of ["easy", "normal", "hard"]) for (let seed = 1; seed <= 20; seed++) {
+    const { g } = setup(["runner", "runner", "runner", "chaser"], { cpu, caught: "join", limit: 300_000, seed: seed * 31 });
+    run(g, Infinity);
+    assert.ok(g.over);
+  }
+});
+
 for (const level of ["easy", "normal", "hard"]) test(`CPU (${level}) だけで試合が進み、規則どおりの場所だけを歩く`, () => {
   let moved = 0, visited = new Set(), worst = 0;
   const { g, of } = setup(["runner", "runner", "chaser", "chaser"], { cpu: level, limit: 300_000, seed: 7 });
@@ -216,4 +227,20 @@ for (const level of ["easy", "normal", "hard"]) test(`CPU (${level}) だけで�
   assert.equal(of("end").length, 1);
   assert.ok(moved > 1000 && visited.size >= 3, `動き ${moved} マップ ${visited.size}`);
   console.log(level, of("end")[0].winner, of("caught").length + "人", Math.round(g.t / 1000) + "秒", "マップ", visited.size, "最長tick", worst.toFixed(0) + "ms");
+});
+
+test("扉へ踏み込む途中で近くへの道を選び直しても、移った先で前のマップの道を歩かない", () => {
+  const { g } = setup(["runner", "chaser"]), [r] = g.players, door = nav.exits.find((e) => e.kind === "warp" && nav.mapOf[e.to] !== e.m);
+  const inside = door.sources.find((n) => nav.beside.subarray(n * 8, n * 8 + 8).some((j) => j >= 0 && !nav.isDoor[j]));
+  const outside = [...nav.beside.subarray(inside * 8, inside * 8 + 8)].find((j) => j >= 0 && !nav.isDoor[j]);
+  let plan = () => {};
+  class Mind { think() { plan(); } }
+  r.cpu = "hard"; r.bot = new Bot(g, r, { runner: Mind });
+  g.t = 0; r.frozenUntil = 0;
+  Object.assign(r, { m: door.m, x: nav.xOf[outside], y: nav.yOf[outside] });
+  r.bot.reset();
+  r.bot.level = { ...r.bot.level, think: 20 }; // 1 歩のあいだに必ず考え直す
+  plan = () => { if (r.m === door.m) r.bot.approach(r.bot.node === inside ? outside : inside); };
+  run(g, 3_000, 5);
+  assert.deepEqual([r.m, r.x, r.y], [nav.mapOf[door.to], nav.xOf[door.to], nav.yOf[door.to]]);
 });

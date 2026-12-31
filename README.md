@@ -10,6 +10,7 @@ WebRTCで対戦するブラウザゲーム。最大8人。CPUも追加できる�
 
 追う側は20秒たつと動きだし、相手に触れるとつかまえる。制限時間まで1人でも逃げきれば、逃げる側の勝ち。
 役を「観戦」にすると、CPU同士の試合も見られる。
+ホストは試合のあと、結果画面かロビーからリプレイを保存できる。保存したファイルは、タイトル画面の「リプレイを見る」で再生する。
 「つかまったら追う側に加わる」にすると、増え鬼になる。
 
 | キー | 動き |
@@ -51,7 +52,10 @@ GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` �
 
 - `docs/js/world.js`、`places.js`: 地形の判定と、扉・船・住人
 - `docs/js/game.js`、`rules.js`: 試合の審判とルールの数値
-- `docs/js/ai.js`、`nav.js`、`pursuit.js`: CPU、経路探索、追いかけっこの先読み
+- `docs/js/bot.js`: CPUの体。見る・聞く・歩く・メニューを操作する
+- `docs/js/runner.js`、`chaser.js`: 逃げる側と追う側の作戦
+- `docs/js/nav.js`、`pursuit.js`: 地図の距離表と、追いかけっこの先読み
+- `docs/js/replay.js`: リプレイの記録と再生
 - `docs/js/net.js`、`room.js`: 接続と、ホストが持つ部屋
 - `docs/js/play.js`、`render.js`、`atlas.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
 

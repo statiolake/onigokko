@@ -97,6 +97,10 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #result li { display: flex; align-items: center; gap: calc(12 * var(--u)); }
 #result canvas { width: calc(30 * var(--u)); height: calc(36 * var(--u)); }
 #result span { color: var(--dim); }
+#replay-bar { display: flex; gap: 8px; align-items: center; width: min(100%, (100dvh - 130px) * 4 / 3); }
+#replay-bar:not([hidden]) ~ #keys { display: none; }
+#seek { flex: 1; min-width: 0; padding: 0; accent-color: var(--go); }
+body:not([data-screen=title]) #replay-open { display: none; }
 #keys { color: var(--dim); font-size: 14px; }
 #touch { display: none; }
 @media (pointer: coarse) {

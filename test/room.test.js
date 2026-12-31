@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { World } from "../docs/js/world.js";
 import { Nav } from "../docs/js/nav.js";
 import { Room } from "../docs/js/room.js";
+import { openReplay } from "../docs/js/replay.js";
 import { loopback, encode, decode } from "../docs/js/net.js";
 
 const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
@@ -84,4 +85,20 @@ test("招待コードは改行が混ざっても読め、取り違えや欠け�
   assert.deepEqual(await decode("invite", code.replace(/(.{10})/g, "$1\n")), { id: "x", sdp: "v=0\r\n" });
   await assert.rejects(decode("reply", code), /返事コードではありません/);
   await assert.rejects(decode("invite", code.slice(0, 20)), /壊れています/);
+});
+
+test("試合はリプレイに残り、保存したファイルから読み戻せる。違うファイルは理由を言う", async () => {
+  const room = new Room(world, nav), a = await joined(room, "A");
+  room.addCpu("hard"); room.addCpu("hard");
+  room.setRole(1, "watcher"); room.setRole(2, "runner"); room.setRole(3, "chaser");
+  room.start();
+  while (room.game.t < 60_000 && !room.game.over) room.tick(33);
+  const end = room.game.t;
+  room.toLobby(); // 途中でやめても残る
+  const replay = await openReplay(await room.replay.file());
+  assert.deepEqual(replay.start.players.map((p) => p.role), ["runner", "chaser"]);
+  assert.ok(Math.abs(replay.snaps.at(-1).t - end) < 200);
+  assert.ok(replay.snaps.length > end / 200);
+  assert.ok(replay.plans.length > 1 && replay.log.length > 0);
+  await assert.rejects(openReplay(new File(["x"], "x.gz")), /x\.gz はリプレイとして読めません/);
 });

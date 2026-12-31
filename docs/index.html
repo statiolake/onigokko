@@ -24,6 +24,7 @@
       <button id="join-open" value="join">招待コードで参加</button>
     </div>
   </form>
+  <input type="file" id="replay-file" accept=".gz" hidden>
   <section id="join" class="panel" hidden>
     <div id="ask">
     <label for="invite-in">ホストからもらった招待コード</label>
@@ -68,6 +69,7 @@
     </div>
     <p id="lobby-hint" class="note"></p>
     <button type="button" id="start" class="primary host-only">はじめる</button>
+    <button type="button" id="replay-save" class="host-only" hidden>前の試合のリプレイを保存</button>
   </section>
 </main>
 
@@ -88,6 +90,7 @@
       <h2 id="result-title"></h2>
       <ul id="result-list"></ul>
       <button type="button" id="back" class="primary">ロビーに戻る</button>
+      <button type="button" id="replay-save-result" class="host-only">リプレイを保存</button>
       <p id="result-wait" class="note">ホストがロビーに戻るのを待っています。</p>
     </div>
   </div>
@@ -98,10 +101,15 @@
       <button type="button" data-signal="cancel">メニュー<br>もどる</button><button type="button" data-signal="ok" class="primary">決定</button>
     </div>
   </div>
+  <div id="replay-bar" hidden>
+    <input type="range" id="seek" step="100" aria-label="再生位置">
+    <select id="replay-speed" aria-label="再生の速さ"><option value="0">停止</option><option value="1" selected>1倍</option><option value="2">2倍</option><option value="4">4倍</option></select>
+    <button type="button" id="replay-close">閉じる</button>
+  </div>
   <p id="keys">矢印：移動　Z：決定　Esc：メニュー・もどる</p>
 </main>
 
-<footer><button type="button" id="help-open">遊び方</button><button type="button" id="mute"></button><button type="button" id="credits-open">クレジット</button></footer>
+<footer><button type="button" id="help-open">遊び方</button><button type="button" id="replay-open">リプレイを見る</button><button type="button" id="mute"></button><button type="button" id="credits-open">クレジット</button></footer>
 
 <dialog id="help"><form method="dialog">
   <h2>遊び方</h2>

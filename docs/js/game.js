@@ -1,7 +1,7 @@
 // 1 試合の審判。ホストの手元でだけ動き、時刻は外から渡される。画面も通信も知らない。
 import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, POINTER_TIME, READY, SCAN_INTERVAL, WARP_MIN_AGE } from "./rules.js";
 import { DIRS } from "./world.js";
-import { Bot } from "./ai.js";
+import { Bot } from "./bot.js";
 
 export class Game {
   /**
@@ -47,12 +47,14 @@ export class Game {
     if (this.over) return;
     const dt = t - this.t;
     this.t = t;
-    for (const p of this.players) if (p.bot && !p.caught) p.bot.tick(dt);
+    for (const p of this.players) if (p.bot && !p.caught) p.bot.move(dt);
+    for (const p of this.players) if (p.bot && !p.caught) p.bot.think(); // 全員が同じ瞬間を見て決める
     if (this.running) {
       if (t >= this.nextScan) {
         this.nextScan += SCAN_INTERVAL;
         for (const p of this.players) if (!p.caught) this.#scan(p);
         this.emit(null, { type: "scanned" });
+        for (const p of this.players) p.bot?.hear("scanned");
       }
       this.#touch();
     }
@@ -132,12 +134,16 @@ export class Game {
     this.warp(p, scan.m, scan.x, scan.y);
   }
   #radar(p) {
-    this.#say(p, this.opponents(p).some((q) => q.m === p.m && this.hidden(q)) ? "このマップでハイディングしています！" : "このマップではハイディングしていません。");
+    const found = this.opponents(p).some((q) => q.m === p.m && this.hidden(q));
+    this.#say(p, found ? "このマップでハイディングしています！" : "このマップではハイディングしていません。");
+    p.bot?.hear("radar", found);
   }
   #drone(p, target) {
     this.#note(target, "ドローンが使用されました。");
     this.#scan(target);
+    target.bot?.hear("droned");
     this.emit(p.id, { type: "scanned" });
+    p.bot?.hear("scanned");
   }
   #point(p, target) {
     if (p.pointer && this.t < p.pointer.until) return this.#say(p, "表示中に使っても延長はしませんよ！\n（もちろん、アイテムは一つ消費しました。）");
@@ -167,7 +173,7 @@ export class Game {
         this.emit(null, { type: "caught", id: r.id, by: c.id });
         if (this.settings.caught === "join") {
           Object.assign(r, { role: "chaser", hideUntil: 0, dashReady: 0, frozenUntil: this.t + FREEZE, pointer: null });
-          r.bot?.reset();
+          r.bot?.switchRole();
         } else r.caught = true;
         this.#tell(r);
       }
@@ -196,6 +202,6 @@ export class Game {
   }
   #place(p, effect = false) { p.epoch++; p.bot?.reset(); this.emit(p.id, { type: "place", epoch: p.epoch, m: p.m, x: p.x, y: p.y, effect }); }
   #note(p, text) { this.emit(p.id, { type: "note", text }); }
-  #say(p, text) { this.emit(p.id, { type: "say", text }); }
+  #say(p, text) { this.emit(p.id, { type: "say", text }); p.bot?.hear("say"); }
 }
 

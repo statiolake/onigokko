@@ -21,6 +21,11 @@ export const ITEMS = {
   28: { name: "ドローン", text: "相手の位置をスキャンしてくる。\n例のごとくハイディングは不可。", count: 10, target: true },
   29: { name: "ポインター", text: "相手の位置を指し示す。20秒間有効。\nハイディングは見破れない。", count: 10, target: true },
 };
+/** アイテム画面に並ぶ順 */
+export const USABLE = Object.keys(ITEMS).map(Number).filter((id) => !ITEMS[id].keep);
+/** スキャナーは 1 枚に 3 人ぶん、時刻は 30 秒刻みで出る */
+export const SCANS_PER_PAGE = 3;
+export const scanAge = (ms) => Math.floor(ms / 30_000) * 30_000;
 export const MAX_PLAYERS = 8;
 export const NAME_MAX = 10;
 export const ROLE = { runner: "逃げる", chaser: "追う" };

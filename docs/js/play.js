@@ -1,6 +1,6 @@
 // 試合中の 1 人ぶんの画面と操作。自分の移動はここで決め、ホストへ位置を知らせる。
 import { DIRS, FERRY_WAIT, FLOORS, World, dirOf, elevatorExit, elevatorWait } from "./world.js";
-import { DASH, HEAD_START, HIDE, ITEMS, READY, ROLE, SPEED } from "./rules.js";
+import { DASH, HEAD_START, HIDE, ITEMS, READY, ROLE, SCANS_PER_PAGE, SPEED, USABLE, scanAge } from "./rules.js";
 import { playBgm, playSe } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
@@ -83,9 +83,13 @@ export class Play {
     this.ui.note(`${name(id)}が${name(by)}につかまった！${this.settings.caught === "join" ? "追う側に加わります。" : ""}`);
   }
 
+  get #phaseNow() { return this.t < 0 ? "よーい..." : this.t < HEAD_START ? "スタート！" : "追跡開始！"; }
+  /** 途中から見始める。それまでの段階は知らせない */
+  skipTo(t) { this.t = t; this.phase = this.#phaseNow; }
+
   /** 試合の段階が変わったら、中央に大きく知らせる */
   #announce() {
-    const phase = this.t < 0 ? "よーい..." : this.t < HEAD_START ? "スタート！" : "追跡開始！";
+    const phase = this.#phaseNow;
     if (this.over || phase === this.phase) return;
     this.phase = phase;
     this.#shout(phase, this.t < 0);
@@ -333,13 +337,12 @@ export class Play {
   }
 
   async #items(g) {
-    const ids = Object.keys(ITEMS).map(Number).filter((id) => !ITEMS[id].keep);
-    const n = await g.choose("アイテム", ids.map((id) => {
+    const n = await g.choose("アイテム", USABLE.map((id) => {
       const count = this.me.items[id];
       return { label: ITEMS[id].name, count: `×${count}`, detail: ITEMS[id].text, off: !count || this.t < HEAD_START };
     }));
     if (n < 0) return;
-    const item = ids[n], target = ITEMS[item].target ? await this.#aim(g) : null;
+    const item = USABLE[n], target = ITEMS[item].target ? await this.#aim(g) : null;
     if (target !== undefined) this.link.send({ type: "use", item, target });
   }
 
@@ -350,7 +353,7 @@ export class Play {
     return list[n]?.id;
   }
 
-  #ago(scan) { return `およそ${Math.floor((this.t - scan.t) / 30_000) * 30}秒前`; }
+  #ago(scan) { return `およそ${scanAge(this.t - scan.t) / 1000}秒前`; }
 
   #showScans(g) {
     const lines = this.#opponents.map(({ name, scan }) => {
@@ -358,7 +361,7 @@ export class Play {
       return `${name}：${scan.hidden ? "不明" : this.world.maps[scan.m].name}（${this.#ago(scan)}）`;
     });
     const pages = [];
-    while (lines.length) pages.push(`スキャンした位置：\n${lines.splice(0, 3).join("\n")}`);
+    while (lines.length) pages.push(`スキャンした位置：\n${lines.splice(0, SCANS_PER_PAGE).join("\n")}`);
     return g.say(...pages);
   }
 

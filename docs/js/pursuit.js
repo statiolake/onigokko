@@ -1,10 +1,9 @@
-// 追いかけっこの表。地図を粗いマスに分け、両者が最善を尽くしたときに何手で捕まるかを、捕まった形から逆にたどって全部の組で求める。
+// 追いかけっこの表。両者が最善を尽くしたときに何手で捕まるかを、捕まった形から逆にたどって全部の組で求める。
 // 表は 1 組 1 バイト。HORIZON なら、その手数のあいだは逃げ切れる。
 import { SPEED } from "./rules.js";
-import { PER_SECOND } from "./nav.js";
+import { CELL, PER_SECOND } from "./nav.js";
 
-const CELL = 8; // 粗いマスの一辺 (半マス)
-/** 1 手の秒数。逃げる側が粗いマスをひとつ進む時間 */
+/** 1 手の秒数。逃げる側がマスをひとつ進む時間 */
 export const TURN = CELL / SPEED.normal;
 export const HORIZON = 28; // 約 15 秒。ダッシュ 1 回分
 const LONG = 60; // マップから出られるかを見る手数。約 32 秒
@@ -27,7 +26,7 @@ function transpose(from, to, n, W) {
 export class Pursuit {
   constructor(nav) {
     this.nav = nav;
-    this.#coarsen();
+    this.#chain();
     const run = this.next.map((to) => ({ to })), dash = (k) => (k % 4 ? 2 : 1); // 4 手で 7 マス = 1.75 倍
     this.normal = this.#solve(run, () => 1);
     this.dash = this.#solve(run, dash);
@@ -37,47 +36,22 @@ export class Pursuit {
     this.#rate();
   }
 
-  /** 粗いマス。中が壁で分かれていれば、別のマスにする */
-  #coarsen() {
-    const { nav } = this, { world, steps } = nav;
-    this.cell = new Int32Array(nav.size).fill(-1);
-    this.at = []; // マス -> 代表の { m, x, y }
-    const next = [], stack = [];
-    const each = (visit) => { for (const m of world.maps) if (m) for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { const i = nav.node(m.id, x, y); if (steps[i] || nav.links.has(i)) visit(m, x, y, i); } };
-    const around = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    each((m, x, y, i) => {
-      if (this.cell[i] >= 0) return;
-      const id = this.at.length, cx = Math.floor(x / CELL), cy = Math.floor(y / CELL), all = [];
-      this.cell[i] = id; stack.push([x, y]);
-      while (stack.length) {
-        const [a, b] = stack.pop();
-        all.push([a, b]);
-        for (const [dx, dy] of around) {
-          const u = a + dx, v = b + dy;
-          if (Math.floor(u / CELL) !== cx || Math.floor(v / CELL) !== cy || !world.canStep(m, a, b, dx, dy)) continue;
-          const j = nav.node(m.id, u, v);
-          if (this.cell[j] < 0) { this.cell[j] = id; stack.push([u, v]); }
-        }
-      }
-      const mx = all.reduce((s, p) => s + p[0], 0) / all.length, my = all.reduce((s, p) => s + p[1], 0) / all.length;
-      const [rx, ry] = all.reduce((p, q) => (Math.hypot(q[0] - mx, q[1] - my) < Math.hypot(p[0] - mx, p[1] - my) ? q : p));
-      this.at.push({ m: m.id, x: rx, y: ry, node: nav.node(m.id, rx, ry), area: nav.areaAt(m.id, rx, ry) });
-      next.push(new Set([id]));
-    });
-    this.places = this.at.length;
-    const chains = new Set(), mapOf = this.mapOf = this.at.map((a) => a.m);
-    each((m, x, y, i) => {
-      const a = this.cell[i];
-      for (const [dx, dy] of around) if (world.canStep(m, x, y, dx, dy)) next[a].add(this.cell[nav.node(m.id, x + dx, y + dy)]);
-      for (const l of nav.links.get(i) ?? []) {
-        const b = this.cell[l.to], turns = Math.max(1, Math.round(l.cost / PER_SECOND / TURN)), key = `${a} ${b} ${turns}`;
-        if (chains.has(key)) continue;
-        chains.add(key);
-        let last = a; // 船やエレベーターは、乗っている手数だけマスをつなぐ
-        for (let k = 1; k < turns; k++) { next[last].add(next.length); last = next.length; next.push(new Set()); mapOf.push(m.id); }
+  /** マスのつながりを 1 手ずつに分ける。船やエレベーターは、乗っている手数だけ間にマスをはさむ */
+  #chain() {
+    const { nav } = this, { spots, spotOf, links } = nav, next = spots.map((_, i) => new Set([i])), done = new Set();
+    this.mapOf = spots.map((s) => s.m);
+    for (const nodes of nav.live) for (const n of nodes) {
+      const a = spotOf[n];
+      for (let i = 0; i < 8; i++) { const j = nav.beside[n * 8 + i]; if (j >= 0 && (nav.xOf[j] === nav.xOf[n] || nav.yOf[j] === nav.yOf[n])) next[a].add(spotOf[j]); }
+      for (const l of links.get(n) ?? []) {
+        const b = spotOf[l.to], turns = Math.max(1, Math.round(l.cost / PER_SECOND / TURN)), key = `${a} ${b} ${turns}`;
+        if (done.has(key)) continue;
+        done.add(key);
+        let last = a;
+        for (let k = 1; k < turns; k++) { next[last].add(next.length); last = next.length; next.push(new Set()); this.mapOf.push(spots[a].m); }
         next[last].add(b);
       }
-    });
+    }
     this.next = next.map((s) => [...s]);
     this.size = next.length;
   }
@@ -116,8 +90,8 @@ export class Pursuit {
 
   /** 追う側が地図を歩き回るときに、マスの境目 (a から b) を通る割合。全部の区画のあいだを最短で歩くとして数える */
   #traffic() {
-    const { at, size: n, next, nav } = this, flow = next.map((to) => new Float64Array(to.length));
-    const stops = nav.areas.map((a) => this.cell[a.node]), isStop = new Uint8Array(n);
+    const { size: n, next, nav } = this, flow = next.map((to) => new Float64Array(to.length));
+    const stops = nav.areas.map((a) => a.spot), isStop = new Uint8Array(n);
     for (const s of stops) isStop[s] = 1;
     let trips = 0;
     const from = new Int32Array(n), via = new Int32Array(n), load = new Float64Array(n), order = new Int32Array(n);
@@ -136,7 +110,7 @@ export class Pursuit {
 
   /** 待つ場所の危なさ。risk: 歩き回る追う側の画面に入る割合。trap: 袋小路になる割合 */
   #rate() {
-    const { at, places, size: n, next, leave } = this, flow = this.#traffic();
+    const { size: n, next, leave } = this, at = this.nav.spots, places = at.length, flow = this.#traffic();
     const sees = (a, b) => a.m === b.m && Math.abs(a.x - b.x) <= VIEW.x && Math.abs(a.y - b.y) <= VIEW.y;
     const from = at.map(() => []);
     next.forEach((to, a) => to.forEach((b, k) => { if (b < places && a !== b && flow[a][k]) from[b].push([a, flow[a][k]]); }));
@@ -158,6 +132,6 @@ export class Pursuit {
     });
   }
 
-  /** 逃げる側が r、追う側が c (どちらも Nav の節) のとき、捕まるまでの手数 */
-  turns(r, c, dashing) { return (dashing ? this.dash : this.normal)[this.cell[r] * this.size + this.cell[c]]; }
+  /** 逃げる側がマス r、追う側がマス c にいるとき、捕まるまでの手数 */
+  turns(r, c, dashing) { return (dashing ? this.dash : this.normal)[r * this.size + c]; }
 }

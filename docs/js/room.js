@@ -1,6 +1,7 @@
 // 部屋。参加者とCPUの名簿を持ち、試合を動かす。ホストの手元でだけ動く。
 import { Game } from "./game.js";
-import { LEVELS } from "./ai.js";
+import { LEVELS } from "./bot.js";
+import { Recorder } from "./replay.js";
 import { MAX_PLAYERS, NAME_MAX, ROLE, SEAT } from "./rules.js";
 
 export class Room {
@@ -10,6 +11,7 @@ export class Room {
     this.settings = { limit: 600_000, caught: "watch" };
     this.nextId = 1;
     this.game = null;
+    this.replay = null; // いちばん新しい試合の記録
   }
 
   connect(link) {
@@ -46,7 +48,8 @@ export class Room {
     if (waiting.length) throw new Error(`キャラクターが決まっていない人がいます: ${waiting.map((m) => m.name || "（接続中）").join("、")}`);
     for (const role of Object.keys(ROLE)) if (!this.members.some((m) => m.role === role)) throw new Error(`「${ROLE[role]}」役が1人もいません。CPUを追加するか、役を変えてください。`);
     const entries = this.members.filter((m) => ROLE[m.role]).map(({ id, name, chara, role, cpu }) => ({ id, name, chara, role, cpu }));
-    this.game = new Game(this.world, this.nav, { ...this.settings }, entries, (id, msg) => this.#send(id, msg), this.random);
+    this.game = new Game(this.world, this.nav, { ...this.settings }, entries, (id, msg) => this.#tell(id, msg), this.random);
+    this.replay = new Recorder({ settings: { ...this.settings }, players: entries });
     for (const m of this.members) { m.seq = 0; m.link?.send({ type: "start", you: m.id, settings: this.settings, players: entries }); }
     this.game.begin();
     this.publish();
@@ -60,6 +63,7 @@ export class Room {
     if (this.sinceSnap < 45 && !this.game.over) return; // 決着の瞬間は必ず知らせる
     this.sinceSnap = 0;
     const snap = this.game.snapshot();
+    this.replay.snap(snap, this.game.players, this.game.over);
     for (const m of this.members) m.link?.send(snap, true);
   }
 
@@ -70,6 +74,8 @@ export class Room {
     });
   }
 
+  /** 試合の知らせ。送って、書き留める */
+  #tell(id, msg) { this.replay.message(this.game.t, id, msg); this.#send(id, msg); }
   #send(id, msg) { for (const m of this.members) if (id === null || m.id === id) m.link?.send(msg); }
 
   #receive(member, msg) {
@@ -122,7 +128,7 @@ export class Room {
     const p = this.game && !this.game.over && this.game.players.find((q) => q.id === member.id);
     if (p) {
       this.game.handOver(member.id);
-      this.#send(null, { type: "renamed", id: member.id, name: p.name });
+      this.#tell(null, { type: "renamed", id: member.id, name: p.name });
     }
     this.#send(null, { type: "note", text: `${member.name || "接続中の人"}が抜けました。${p ? "CPUが引き継ぎます。" : ""}` });
     this.publish();

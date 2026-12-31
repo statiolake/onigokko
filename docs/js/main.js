@@ -6,8 +6,9 @@ import { Renderer, loadImage } from "./render.js";
 import { Atlas } from "./atlas.js";
 import { Ui } from "./ui.js";
 import { Play } from "./play.js";
+import { Replay, openReplay } from "./replay.js";
 import { Input } from "./input.js";
-import { LEVELS } from "./ai.js";
+import { LEVELS, pursuitOf } from "./bot.js";
 import { MAX_PLAYERS, ROLE, SEAT } from "./rules.js";
 import { answerInvite, createInvite, decode, loopback } from "./net.js";
 import { playBgm, playSe, setMuted } from "./audio.js";
@@ -35,7 +36,7 @@ const load = async (path) => {
 const [data, tiles, chars] = await Promise.all([load("assets/world.json"), loadImage("assets/tiles.png"), loadImage("assets/chars.png"), document.fonts.load("12px PixelMplus12", "鬼")]);
 const world = new World(data);
 const renderer = new Renderer($("screen"), world, tiles, chars), atlas = new Atlas($("atlas"), world, tiles), ui = new Ui();
-let link = null, room = null, you = null, lobby = null, play = null;
+let link = null, room = null, you = null, lobby = null, play = null, replay = null;
 
 const input = new Input((key) => play?.press(key));
 
@@ -106,9 +107,12 @@ const answer = () => busy($("join-open"), async () => {
   link.send({ type: "join", name });
 });
 
-function host() {
-  const [mine, theirs] = loopback();
-  room = new Room(world, new Nav(world));
+async function host() {
+  show("loading");
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); // 「読み込み中」を描いてから、CPU の地図を作る (2 秒ほど)
+  const nav = new Nav(world), [mine, theirs] = loopback();
+  pursuitOf(nav);
+  room = new Room(world, nav);
   connect(mine);
   room.connect(theirs);
   link.send({ type: "join", name: myName() });
@@ -178,6 +182,7 @@ function drawLobby() {
     if (owner) b.append(el("small", { textContent: owner.id === you ? "あなた" : owner.name }));
     return b;
   }));
+  $("replay-save").hidden = !room?.replay;
   $("limit").value = settings.limit; $("caught").value = settings.caught;
   for (const id of ["limit", "caught"]) $(id).disabled = !isHost;
   const mine = members.find((m) => m.id === you), full = members.length >= MAX_PLAYERS;
@@ -205,6 +210,31 @@ function drawResult({ winner, result }) {
 }
 $("back").onclick = () => room.toLobby();
 
+// ---- リプレイ ----
+let seeking = false; // つまみを動かしている間は、再生に合わせて動かさない
+async function saveReplay() {
+  const url = URL.createObjectURL(await room.replay.file()), at = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  el("a", { href: url, download: `onigokko-${at}.json.gz` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+for (const id of ["replay-save", "replay-save-result"]) $(id).onclick = (e) => busy(e.target, saveReplay);
+$("replay-open").onclick = () => $("replay-file").click();
+$("replay-file").onchange = async (e) => {
+  const [file] = e.target.files;
+  e.target.value = ""; // 同じファイルをもう一度選べるように
+  const data = await openReplay(file);
+  show("game");
+  $("result").hidden = true;
+  replay = new Replay(data, { world, renderer, atlas, ui, input });
+  replay.speed = Number($("replay-speed").value);
+  Object.assign($("seek"), { min: replay.from, max: replay.until, value: replay.from });
+  $("replay-bar").hidden = false;
+};
+$("seek").oninput = () => { seeking = true; replay.seek(Number($("seek").value)); };
+$("seek").onchange = () => { seeking = false; };
+$("replay-speed").onchange = (e) => { replay.speed = Number(e.target.value); };
+$("replay-close").onclick = () => { replay = play = null; $("replay-bar").hidden = true; ui.clear(); show("title"); playBgm("title"); };
+
 // ---- 音とクレジット ----
 let muted = localStorage.getItem("muted") === "1";
 const applyMute = () => { setMuted(muted); $("mute").textContent = muted ? "音：なし" : "音：あり"; localStorage.setItem("muted", muted ? "1" : "0"); };
@@ -219,7 +249,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(100, Math.max(0, now - last));
   last = now;
-  play?.frame(dt, now);
+  if (replay) { replay.frame(dt, now); play = replay.play; if (!seeking) $("seek").value = replay.t; } else play?.frame(dt, now);
 }
 requestAnimationFrame(frame);
 show("title");
