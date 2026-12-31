@@ -1,5 +1,5 @@
 // 追う側の作戦。知れることとできることは、bot.js の Bot が全部。
-import { HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
+import { DASH, FREEZE, HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
 import { FAR, PER_SECOND } from "./nav.js";
 import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
@@ -250,15 +250,19 @@ export class Chaser {
       return false;
     }
     if (this.port === undefined) {
-      // 出発時に見えた仲間と番号順に別々の相手を足止め。北の集落へ厚く、島国にも一人
+      // 仲間と番号順に分担し、相手を最後に見た側の船着き場へ急ぐ
       const rank = [...bot.friends.keys()].filter((id) => id < bot.id).length;
-      this.port = rank % 4 === 1 ? 19 : 17;
       const target = bot.opponents[rank];
-      // 先頭は操作しながら走り出し、後続は少し遅れて通り道を押さえる
-      if (target !== undefined) {
-        const sent = bot.use(ITEM.acid, target);
-        if (sent && rank > 0) return true;
-      }
+      const last = bot.memory.get(target);
+      const east = last?.m === bot.m && last.x !== undefined ? last.x > bot.x : rank % 4 === 1;
+      this.port = east ? 19 : 17;
+      this.openingTarget = target;
+    }
+    // ダッシュの最後の数秒に足止めを重ね、追いついたところで捕まえる
+    if (this.openingTarget !== undefined && bot.t >= HEAD_START + DASH.time - FREEZE) {
+      const target = this.openingTarget;
+      this.openingTarget = undefined;
+      if (bot.opponents.includes(target)) bot.use(ITEM.acid, target);
     }
     if (!bot.moving) {
       const { areas, areaBase } = bot.nav;
