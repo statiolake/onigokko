@@ -289,11 +289,13 @@ export class Chaser {
     if (!bot.stuck) this.#chase();
   }
 
-  /** 最初に隠れられる間は、遠くへ逃げる相手の通り道を分担する */
+  /** 最初のハイディングが再び使えるまで、遠くへ逃げる相手の通り道を分担する */
   #opening() {
     const { bot } = this;
     if (this.port === null || !bot.running) return false;
-    if (bot.visible.length || bot.t > HEAD_START + HIDE.time || bot.m === this.port) {
+    // 薄い姿が壁越しに見えても、道のりが長ければ船着き場への先回りを続ける
+    const chase = bot.visible.some((q) => !q.hidden || bot.nav.dist(bot.node, q.spot) < seconds(3));
+    if (chase || bot.t > HEAD_START + HIDE.time + HIDE.cool || bot.m === this.port) {
       this.port = null;
       return false;
     }
@@ -325,7 +327,7 @@ export class Chaser {
   /** ときどき全体マップを開き、仲間の居場所を見る */
   #glance() {
     const { bot, mind } = this;
-    if (!bot.level.sharp || !bot.running || bot.visible.length || bot.alarm || bot.t < mind.mapAt + GLANCE || (mind.mapAt > 0 && !bot.friends.size)) return false;
+    if (!bot.level.sharp || !bot.running || bot.visible.length || bot.alarm || bot.t < mind.mapAt + GLANCE || !bot.friends.size) return false;
     mind.mapAt = bot.t;
     return bot.readMap();
   }
