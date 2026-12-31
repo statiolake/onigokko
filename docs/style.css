@@ -83,6 +83,7 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #where b, #events > p b { font-size: calc(20 * var(--u)); }
 #runners { color: var(--runner); }
 #log { display: grid; justify-items: end; }
+#log li { max-width: calc(300 * var(--u)); text-align: right; }
 #log li.mine { color: var(--go); }
 #log li:not(.catch) { animation: log 10s forwards; }
 #log [data-role=runner] { color: var(--runner); }

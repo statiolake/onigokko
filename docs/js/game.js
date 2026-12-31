@@ -1,5 +1,5 @@
 // 1 試合の審判。ホストの手元でだけ動き、時刻は外から渡される。画面も通信も知らない。
-import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, POINTER_TIME, READY, SCAN_INTERVAL, WARP_MIN_AGE } from "./rules.js";
+import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, POINTER_TIME, READY, SCAN_INTERVAL, SCAN_SHIFT, WARP_MIN_AGE } from "./rules.js";
 import { DIRS } from "./world.js";
 import { Bot } from "./bot.js";
 
@@ -13,7 +13,8 @@ export class Game {
     Object.assign(this, { world, nav, settings, emit, random });
     this.t = -READY;
     this.over = false;
-    this.nextScan = HEAD_START + SCAN_INTERVAL;
+    this.scanDue = HEAD_START; // 次の定時スキャンの目安。参加者に見せてよいのはこちら
+    this.#planScan();
     const seen = { runner: 0, chaser: 0 };
     this.players = entries.map((e) => {
       const [m, x, y] = world.starts[e.role], n = seen[e.role]++;
@@ -52,7 +53,7 @@ export class Game {
     for (const p of this.players) if (p.bot && !p.caught) p.bot.think(); // 全員が同じ瞬間を見て決める
     if (this.running) {
       if (t >= this.nextScan) {
-        this.nextScan += SCAN_INTERVAL;
+        this.#planScan();
         for (const p of this.players) if (!p.caught) this.#scan(p);
         this.emit(null, { type: "scanned" });
         for (const p of this.players) p.bot?.hear("scanned");
@@ -65,7 +66,7 @@ export class Game {
   snapshot() {
     const r = (v) => Math.round(v * 100) / 100;
     return {
-      type: "snap", t: Math.round(this.t), next: this.nextScan,
+      type: "snap", t: Math.round(this.t), next: this.scanDue,
       players: this.players.map((p) => [p.id, p.m, r(p.x), r(p.y), p.d, p.mv, r(p.z),
         (this.hidden(p) ? 1 : 0) | (this.dashing(p) ? 2 : 0) | (this.t < p.frozenUntil ? 4 : 0) | (p.caught ? 8 : 0) | (p.role === "chaser" ? 16 : 0)]),
     };
@@ -164,6 +165,10 @@ export class Game {
     this.#place(p, true);
   }
 
+  #planScan() {
+    this.scanDue += SCAN_INTERVAL;
+    this.nextScan = this.scanDue + SCAN_SHIFT * (2 * this.random() - 1); // 本当の時刻
+  }
   #scan(p) {
     p.scan = { t: this.t, m: p.m, x: p.x, y: p.y, hidden: this.hidden(p) };
     // 隠れている人の位置は、手元のデータとしても渡さない

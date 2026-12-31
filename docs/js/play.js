@@ -8,9 +8,10 @@ const POS_EVERY = 50, JUMP_MS = 400;
 const ELEVATOR_PATIENCE = 10_000; // 中に隠れ続けられないよう、選ばなければ降ろす
 const never = new Promise(() => {});
 const JINGLE_MS = 2_200; // 勝敗の効果音が終わり、曲が始まるまで
-const SCAN_SOON = 30_000; // スキャンが近いと知らせる時期
+const SCAN_SOON = 30_000; // スキャンが近いと知らせる時期。目安の時刻から数える
 const FLAG = { hidden: 1, dash: 2, frozen: 4, caught: 8, chaser: 16 };
-const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+/** 残り時間。スキャンの時刻を数えられないよう、30 秒刻みで出す */
+const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 30_000) * 30); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 /** マップの人や看板の、手元での姿 */
 const placed = (e) => ({ ...e, source: e, wait: Math.random() * 1000, ...(e.at && { x: e.at[0], y: e.at[1], d: e.dir ?? 2 }) });
@@ -46,7 +47,7 @@ export class Play {
       case "me": return this.#update(msg);
       case "place": return this.#place(msg);
       case "scan": this.roster.get(msg.id).scan = msg.scan; return;
-      case "scanned": playSe("scan"); if (!msg.drone) this.ui.log("news", "位置情報が更新された"); return;
+      case "scanned": playSe("scan"); if (!msg.drone) this.#logScan(); return;
       case "say": return this.busy ? this.ui.note(msg.text) : this.#script((g) => g.say(msg.text));
       case "renamed": this.roster.get(msg.id).name = msg.name; return;
       case "caught": return this.#caught(msg);
@@ -64,7 +65,7 @@ export class Play {
     if (msg.t < this.t - 1_000) return;
     this.t = msg.t; this.next = msg.next;
     this.#announce();
-    if (this.t >= HEAD_START && !this.over && this.next - this.t <= SCAN_SOON && this.warned !== this.next) { this.warned = this.next; this.ui.log("news", `${SCAN_SOON / 1000}秒以内にスキャン`); }
+    if (this.t >= HEAD_START && !this.over && this.next - this.t <= SCAN_SOON && this.warned !== this.next) { this.warned = this.next; this.ui.log("news", "まもなくスキャン"); }
     for (const [id, m, x, y, d, mv, z, flags] of msg.players) {
       this.states.set(id, { m, x, y, d, mv, z, flags });
       if (id === this.id) continue;
@@ -87,6 +88,13 @@ export class Play {
     if (id === this.id && this.settings.caught === "watch") this.#abort();
     if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
     this.logCatch({ id, by });
+  }
+  /** 定時のスキャンの結果。相手のいたマップを、マップごとにまとめて並べる。観戦中は居場所が見えているので出さない */
+  #logScan() {
+    this.ui.log("news", "位置情報が更新された");
+    if (this.me.caught) return;
+    const at = Map.groupBy(this.#opponents.filter((p) => p.scan), ({ scan }) => (scan.hidden ? "不明" : this.world.maps[scan.m].name));
+    for (const [place, found] of at) this.ui.log("news", ...found.flatMap(({ name, id }, i) => [...(i ? ["、"] : []), { name, role: this.#flag(id, FLAG.chaser) ? "chaser" : "runner" }]), `：${place}`);
   }
   logCatch({ id, by }) { this.ui.log(id === this.id || by === this.id ? "catch mine" : "catch", { name: this.roster.get(by).name, role: "chaser" }, " → ", { name: this.roster.get(id).name, role: "runner" }); }
 

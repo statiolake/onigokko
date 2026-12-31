@@ -78,7 +78,8 @@ export class Bot {
   // ---- 作戦から見えるもの ----
   get t() { return this.#game.t; }
   get id() { return this.#p.id; }
-  get nextScan() { return this.#game.nextScan; }
+  /** 次の定時スキャンの目安。本当の時刻は前後にずれる */
+  get nextScan() { return this.#game.scanDue; }
   get running() { return this.#game.running; }
   get node() { return this.#step ? this.#step.node : this.nav.node(this.#p.m, this.#p.x, this.#p.y); }
   get spot() { return this.nav.spotOf[this.node]; }

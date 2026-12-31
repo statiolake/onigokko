@@ -4,6 +4,8 @@ export const READY = 3_000;
 /** 追う側が動きだす時刻 */
 export const HEAD_START = 20_000;
 export const SCAN_INTERVAL = 120_000;
+/** 定時のスキャンは、目安の時刻から前後にこれだけずれうる。いつ来るかは、だれにも知らせない */
+export const SCAN_SHIFT = 20_000;
 export const HIDE = { time: 30_000, cool: 20_000 };
 export const DASH = { time: 15_000, cool: 20_000 };
 export const FREEZE = 5_000;

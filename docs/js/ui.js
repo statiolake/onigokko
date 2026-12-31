@@ -2,7 +2,7 @@
 import { playSe } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
-const CATCHES = 5, NEWS = 6; // 右上に並べる、つかまえた記録とほかの出来事の数
+const CATCHES = 5, NEWS = 14; // 右上に並べる、つかまえた記録とほかの出来事の数
 const PAUSE = 250, LETTER = 16;
 
 export class Ui {

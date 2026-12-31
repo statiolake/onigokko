@@ -6,7 +6,7 @@ import { Nav } from "../docs/js/nav.js";
 import { Game } from "../docs/js/game.js";
 import { Bot } from "../docs/js/bot.js";
 import { Pursuit } from "../docs/js/pursuit.js";
-import { HEAD_START, READY, SCAN_INTERVAL } from "../docs/js/rules.js";
+import { HEAD_START, READY, SCAN_INTERVAL, SCAN_SHIFT } from "../docs/js/rules.js";
 
 const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
 const nav = new Nav(world);
@@ -199,12 +199,37 @@ test("ハイディングは30秒続き、さらに20秒は使えない。追う�
   run(g, t + 50_100); g.skill(0); assert.ok(g.hidden(g.get(0)));
 });
 
+test("定時のスキャンは目安の前後にずれ、参加者に届くのは目安だけ", () => {
+  const shifts = Array.from({ length: 40 }, (_, seed) => {
+    const { g } = setup(["runner", "chaser"], { seed: seed * 7919 + 1 });
+    assert.equal(g.snapshot().next, HEAD_START + SCAN_INTERVAL);
+    return g.nextScan - g.snapshot().next;
+  });
+  assert.ok(shifts.every((d) => Math.abs(d) <= SCAN_SHIFT));
+  assert.ok(Math.min(...shifts) < -SCAN_SHIFT / 2 && Math.max(...shifts) > SCAN_SHIFT / 2, `${shifts.map(Math.round)}`);
+});
+
+test("追うCPUは、まっすぐ逃げる相手にダッシュで追いつく", () => {
+  const times = Array.from({ length: 8 }, (_, seed) => {
+    const { g } = setup(["runner", "chaser"], { cpu: "hard", seed: seed * 7919 + 1 }), [r, c] = g.players;
+    r.bot = null;
+    go(g, 0, 17, 32, 4);
+    run(g, HEAD_START - 100);
+    Object.assign(c, { m: 17, x: 20, y: 4 });
+    c.bot.reset();
+    const from = g.t;
+    while (!g.over && g.t < from + 5_000) { g.move(0, { epoch: r.epoch, m: 17, x: 32 + (g.t - from) * 0.015, y: 4, d: 6, mv: 1, z: 0 }); g.tick(g.t + 33); }
+    return Math.round(g.t - from);
+  });
+  assert.ok(Math.max(...times) < 2_500, `つかまえるまでのミリ秒 ${times}`);
+});
+
 test("2分ごとのスキャンと、30秒たってからのスキャナワープ。飛べる相手がいなければ減らない", () => {
   const { g, of } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50);
   run(g, HEAD_START + 100);
   g.use(1, 26); assert.match(of("say").at(-1).text, /ワープできる相手がいません/);
-  run(g, HEAD_START + SCAN_INTERVAL + 100);
+  run(g, HEAD_START + SCAN_INTERVAL + SCAN_SHIFT + 100);
   assert.equal(of("scan").length, 2);
   g.use(1, 26); assert.match(of("say").at(-1).text, /ワープできる相手がいません/);
   assert.equal(g.get(1).items[26], 3);
@@ -246,7 +271,7 @@ test("スキャナワープは、飛べる相手のうちのだれかの所へ�
     const { g } = setup(["chaser", "runner", "runner", "runner", "runner"], { seed });
     go(g, 1, 3, 50, 50); go(g, 2, 19, 20, 40); go(g, 3, 17, ...world.nearestStandable(17, 60, 60)); go(g, 4, 2, 48, 78);
     run(g, HEAD_START + 100);
-    run(g, HEAD_START + SCAN_INTERVAL + 100);
+    run(g, HEAD_START + SCAN_INTERVAL + SCAN_SHIFT + 100);
     g.get(3).scan = { t: g.t, hidden: true };
     run(g, g.t + 31_000);
     g.get(4).scan = { ...g.get(4).scan, t: g.t };

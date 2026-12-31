@@ -3,7 +3,7 @@ import { HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
 import { FAR, PER_SECOND } from "./nav.js";
 import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
-import { onScreen } from "./world.js";
+import { DIRS, onScreen } from "./world.js";
 
 const PLACES = 300; // 相手の居場所の見当を、いくつの「もしも」で持つか
 const TRAVEL = 90; // 相手が一度に移る遠さの見込み (秒)
@@ -19,6 +19,7 @@ const JUMPS = 0.4; // 同じマップに入られた相手が、ワープで逃�
 const SURE = 0.9; // BGM が鳴っているあいだ、だれかがこのマップにいる見込みを、これより下げない
 const DOUBT = 0.02; // 見当にない相手が鳴らしている見込み
 const SLACK = 7_000; // 逆算した時刻より、これだけ早く隠れることがある
+const LEAD_STEPS = 5; // すぐ近くの相手を追うとき、相手の進む先をどこまで見込むか (歩)。次に考えるまでに相手が進むぶんより長くとる
 const HIDE_WHEN_LOST = 0.5; // 見失ったときに隠れている見込み
 
 const late = (d) => Math.exp(-d / seconds(PATIENCE)); // 道のり d の先で見つけることの価値
@@ -397,6 +398,7 @@ export class Chaser {
   #hound(prey) {
     const { bot } = this, { nav, node, pursuit } = bot, dash = bot.dashing || bot.t >= bot.dashReady, turn = seconds(TURN) * (dash ? DASH_GAIN : 1);
     this.goal = null;
+    const ahead = this.#ahead(prey);
     const gap = nav.dist(node, prey.spot);
     let best = pursuit.turns(prey.spot, bot.spot, dash), goal = null;
     if (best < HORIZON) for (const a of nav.around[bot.spot]) for (const s of nav.around[a]) {
@@ -408,8 +410,25 @@ export class Chaser {
     }
     bot.plan = goal === null ? "まっすぐ追う" : "先回りする";
     if (goal !== null) bot.go(goal);
-    else if (gap > seconds(2) || !bot.approach(prey.node)) bot.go(prey.spot);
+    else if (gap > seconds(2) || !bot.approach(ahead)) bot.go(prey.spot);
     if (gap > seconds(0.5) && gap < seconds(10)) this.#dash();
+  }
+
+  /** 相手が同じ向きに進み続けたときに着く節。いまいる所を目指すと、着いたあと次に考えるまで足が止まり、追いつけない */
+  #ahead(prey) {
+    const { nav } = this.bot, last = this.prey;
+    this.prey = prey;
+    if (!prey.mv || last?.id !== prey.id || last.m !== prey.m || prey.t - last.t > 600) return prey.node;
+    const dx = prey.x - last.x, dy = prey.y - last.y, along = ([x, y]) => (x * dx + y * dy) / Math.hypot(x, y);
+    if (!dx && !dy) return prey.node;
+    const way = Object.values(DIRS).reduce((best, d, i, all) => (along(d) > along(all[best]) ? i : best), 0);
+    let node = prey.node;
+    for (let k = 0; k < LEAD_STEPS; k++) {
+      const next = nav.beside[node * 8 + way];
+      if (next < 0 || nav.isDoor[next]) break;
+      node = next;
+    }
+    return node;
   }
 
   #dash() { if (this.bot.t >= this.bot.dashReady) this.bot.skill(); }
