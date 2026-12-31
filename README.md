@@ -74,4 +74,7 @@ GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` �
   - [Happy Adventure (Loop)](https://opengameart.org/content/happy-adventure-loop) / TinyWorlds
   - [Town Theme RPG](https://opengameart.org/content/town-theme-rpg) / cynicmusic（cynicmusic.com pixelsphere.org）
   - [5 Chiptunes (Action)](https://opengameart.org/content/5-chiptunes-action) より Level 1 / Juhani Junkala
+  - [8-Bit Victory Loop](https://opengameart.org/content/8-bit-victory-loop) / Wolfgang_
+  - [15 Melodic RPG Chiptunes](https://opengameart.org/content/15-melodic-rpg-chiptunes) より Game Over / Aureolus_Omicron
+- 勝敗の効果音（CC0）: [Win Jingle](https://opengameart.org/content/win-jingle) / Fupi、[85 Short music jingles](https://opengameart.org/content/85-short-music-jingles) / Kenney
 - フォント: PixelMplus12（M+ FONT LICENSE）

@@ -139,7 +139,7 @@ async function refresh() {
   refreshing = true;
   show("loading");
   try {
-    const used = performance.getEntriesByType("resource").map((e) => e.name).filter((url) => url.startsWith(location.origin) && !url.endsWith(".mp3")); // BGM は大きいので、ブラウザに任せる
+    const used = performance.getEntriesByType("resource").map((e) => e.name).filter((url) => url.startsWith(location.origin) && !url.includes("/bgm-")); // BGM は大きいので、ブラウザに任せる
     await Promise.all([...new Set([location.href, ...used])].map(async (url) => {
       const res = await fetch(url, { cache: "no-cache" });
       if (!res.ok && res.status !== 404) throw new Error(`${url} を読み込めませんでした (${res.status})`); // 404 は、最新版で使わなくなったファイル

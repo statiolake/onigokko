@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const POS_EVERY = 50, JUMP_MS = 400;
 const ELEVATOR_PATIENCE = 10_000; // 中に隠れ続けられないよう、選ばなければ降ろす
 const never = new Promise(() => {});
+const JINGLE_MS = 2_200; // 勝敗の効果音が終わり、曲が始まるまで
 const SCAN_SOON = 30_000; // スキャンが近いと知らせる時期
 const FLAG = { hidden: 1, dash: 2, frozen: 4, caught: 8, chaser: 16 };
 const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -49,7 +50,7 @@ export class Play {
       case "say": return this.busy ? this.ui.note(msg.text) : this.#script((g) => g.say(msg.text));
       case "renamed": this.roster.get(msg.id).name = msg.name; return;
       case "caught": return this.#caught(msg);
-      case "end": this.over = true; this.#abort(); this.#shout("終了！"); playSe("start"); return;
+      case "end": return this.#finish(msg.winner);
       default: throw new Error(`知らない連絡 ${msg.type}`);
     }
   }
@@ -87,6 +88,17 @@ export class Play {
     if (id === this.id && this.settings.caught === "watch") this.#abort();
     if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
     this.ui.log({ name: name(by), role: "chaser" }, " → ", { name: name(id), role: "runner" });
+  }
+
+  /** 勝敗は、試合が始まったときの役で決まる。見ていただけの人には、勝ったほうの曲を鳴らす */
+  #finish(winner) {
+    const mine = this.roster.get(this.id);
+    this.over = true;
+    this.outcome = !mine || mine.role === winner ? "win" : "lose";
+    this.overAt = null; // 終わって最初に描いた時刻
+    this.#abort();
+    this.#shout("終了！");
+    playSe(this.outcome);
   }
 
   get #phaseNow() { return this.t < 0 ? "よーい..." : this.t < HEAD_START ? "スタート！" : "追跡開始！"; }
@@ -158,7 +170,10 @@ export class Play {
     this.flash = Math.max(0, this.flash - dt / 600);
     this.#draw(now);
     this.#hud();
-    playBgm(!this.over && this.#pressed(this.me.caught ? this.#watched : this.id) ? "battle" : "town");
+    if (this.over) {
+      this.overAt ??= now;
+      playBgm(now - this.overAt < JINGLE_MS ? null : this.outcome);
+    } else playBgm(this.#pressed(this.me.caught ? this.#watched : this.id) ? "battle" : "town");
   }
 
   /** id の人と同じマップに、隠れていない相手がいるか */
