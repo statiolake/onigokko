@@ -208,10 +208,11 @@ export class Runner {
     bot.approach(goal);
   }
 
-  /** 定時スキャンは前後するので、目安の時刻まで待たずに隠れる */
+  /** 一人に追われるときは、隠れ明けを読まれにくいように周期を少しずらす。BGM が鳴ったらすぐ隠れる */
   #hide() {
     const { bot } = this;
-    if (bot.t >= bot.hideReady) bot.skill();
+    const delay = !bot.alarm && bot.opponents.length === 1 ? 1_000 : 0;
+    if (bot.t >= bot.hideReady + delay) bot.skill();
   }
 
   #thaw({ id }) { return this.thaws.get(id) ?? -Infinity; }
