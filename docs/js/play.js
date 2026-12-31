@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const POS_EVERY = 50, JUMP_MS = 400;
 const ELEVATOR_PATIENCE = 10_000; // 中に隠れ続けられないよう、選ばなければ降ろす
 const never = new Promise(() => {});
+const ASIDE = 2; // 通り道の入口からずれていても、これだけ (半マス) なら寄って入る
 const JINGLE_MS = 2_200; // 勝敗の効果音が終わり、曲が始まるまで
 const SCAN_SOON = 30_000; // スキャンが近いと知らせる時期。目安の時刻から数える
 const FLAG = { hidden: 1, dash: 2, frozen: 4, caught: 8, chaser: 16 };
@@ -26,6 +27,7 @@ export class Play {
     this.pos = null;
     this.step = null; // 進行中の 1 歩かジャンプ
     this.warned = null; // 予告を出したスキャンの時刻
+    this.slid = null; // 最後の 1 歩が横なら "x"、縦なら "y"、斜めなら null
     this.passed = null; // くぐってきた扉 { from: 元のマップ, dir: 進んでいた向き }
     this.busy = false; // スクリプトか窓が操作を止めている
     this.run = 0; // 強制移動や試合終了で、途中のスクリプトを捨てるための番号
@@ -214,12 +216,18 @@ export class Play {
     }
   }
 
-  /** 進みたい向きへ 1 歩。斜めが塞がっていれば縦横に滑る。人や看板にぶつかったら、その接触イベントを起こす */
+  /** 進みたい向きへ 1 歩。斜めが塞がっていれば縦横に滑り、まっすぐが塞がっていれば、すぐ横の通り道へ寄る。人や看板にぶつかったら、その接触イベントを起こす */
   #begin(dir) {
     const p = this.pos, [dx, dy] = DIRS[dir];
     p.d = dir;
     const speed = this.t < this.me.dashUntil ? SPEED.dash : this.t < this.me.hideUntil ? SPEED.hide : SPEED.normal;
-    for (const [sx, sy] of dx && dy ? [[dx, dy], [dx, 0], [0, dy]] : [[dx, dy]]) {
+    const ways = [[dx, dy]];
+    if (dx && dy) ways.push(...(this.slid === "x" ? [[0, dy], [dx, 0]] : [[dx, 0], [0, dy]])); // 壁沿いに滑ってきたら、開いた所で曲がる
+    else if (!this.world.canStep(this.map, p.x, p.y, dx, dy) && !this.world.facing(this.map, p.x, p.y, dir)) { // 調べたい相手の前では寄らない
+      const side = this.world.aside(this.map, p.x, p.y, dx, dy, ASIDE);
+      if (side) ways.push(side);
+    }
+    for (const [sx, sy] of ways) {
       const blocker = this.map.events.find((e) => e.at && this.#overlap(e, p.x + sx, p.y + sy) && !this.#overlap(e, p.x, p.y));
       if (blocker) {
         if (blocker.on === "touch" && this.bumped !== blocker) { this.bumped = blocker; this.#event(blocker); return false; }
@@ -228,6 +236,7 @@ export class Play {
       if (!this.world.canStep(this.map, p.x, p.y, sx, sy)) continue;
       if (this.passed && this.world.touched(this.map, p.x + sx, p.y + sy, p.x, p.y)?.door?.[0] === this.passed.from) continue; // 押しっぱなしで、来た扉へ戻らない
       this.bumped = null;
+      this.slid = sx && sy ? null : sx ? "x" : "y";
       this.step = { x: p.x, y: p.y, dx: sx, dy: sy, time: 1000 * Math.hypot(sx, sy) / speed, spent: 0 };
       return true;
     }

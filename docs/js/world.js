@@ -55,6 +55,22 @@ export class World {
       && !this.#fenced(m, x, y, dx, 0) && !this.#fenced(m, x + dx, y, 0, dy);
   }
 
+  /** (dx,dy) へまっすぐ進めないとき、横へ within 歩まで寄れば進めるなら、寄る向きの 1 歩 [dx, dy]。両側へ同じだけなら、どちらとも決めない */
+  aside(m, x, y, dx, dy, within) {
+    const open = [[0 - dy, dx], [dy, 0 - dx]].map((side) => ({ side, x, y }));
+    for (let k = 0; k < within; k++) {
+      const found = [];
+      for (const o of [...open]) {
+        const [sx, sy] = o.side;
+        if (!this.canStep(m, o.x, o.y, sx, sy)) { open.splice(open.indexOf(o), 1); continue; }
+        o.x += sx; o.y += sy;
+        if (this.canStep(m, o.x, o.y, dx, dy)) found.push(o.side);
+      }
+      if (found.length) return found.length === 1 ? found[0] : null;
+    }
+    return null;
+  }
+
   counter(m, x, y) { return x >= 0 && y >= 0 && x < m.W && y < m.H && (this.#pass(m, x, y) & 0x100) !== 0; }
 
   static hits(box, x, y) { return x + 1 >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]; }

@@ -172,10 +172,7 @@ async function resume({ state, links }) {
     if (link.closed) return link.onclose();
     link.send({ type: "join", name });
   }
-  try { await playBgm("title"); } catch (error) {
-    if (error.name !== "NotAllowedError") throw error;
-    addEventListener("pointerdown", () => { if (!play) playBgm("title"); }, { once: true }); // 触るまで鳴らせないブラウザ
-  }
+  await playBgm("title");
 }
 
 /** 試合の時計。裏のタブでも止まらないよう Worker で刻む */

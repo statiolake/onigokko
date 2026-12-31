@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./browser.js";
 import { World } from "../docs/js/world.js";
 import { Nav } from "../docs/js/nav.js";
 import { Room } from "../docs/js/room.js";

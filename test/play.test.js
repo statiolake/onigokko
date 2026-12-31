@@ -1,13 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./browser.js";
 import { World } from "../docs/js/world.js";
-
-// 画面の代わり。書き込まれても何もしない
-const blank = () => ({ textContent: "", hidden: false, classList: { toggle() {} }, getAnimations: () => [], animate() {} });
-globalThis.document = { getElementById: blank };
-globalThis.Audio = class { cloneNode() { return this; } play() {} pause() {} };
-const { Play } = await import("../docs/js/play.js");
+import { Play } from "../docs/js/play.js";
 
 const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
 const quiet = { clear() {}, clearNotes() {}, note() {}, log() {}, atlasOpen: false };
@@ -57,4 +53,17 @@ test("スキャンの結果は、定時なら相手全員のぶん、ドロー�
   assert.deepEqual(lines, ["位置情報が更新された", `c、e：${world.maps[2].name}`, `d：${world.maps[5].name}`, "f：不明"]);
   play.receive({ type: "scanned", drone: 4 });
   assert.equal(lines.at(-1), `ドローン　d：${world.maps[5].name}`);
+});
+
+test("通り道の入口から 1 マスずれていても、寄って入る。両側に同じだけ開いた柱の前では寄らない", () => {
+  let gaps = 0, posts = 0;
+  for (const m of world.maps.filter(Boolean)) for (let y = 1; y < m.H - 1; y++) for (let x = 3; x < m.W - 4; x++) for (const [dir, dy] of [[2, 1], [8, -1]]) {
+    const enters = (at) => world.canStep(m, at, y, 0, dy);
+    if (![-2, -1, 1, 2].every((k) => world.canStep(m, x + k - Math.sign(k), y, Math.sign(k), 0)) || world.facing(m, x, y, dir)) continue;
+    if (!enters(x) && !enters(x - 1) && !enters(x + 1) && enters(x - 2) && enters(x + 2)) { posts++; assert.equal(world.aside(m, x, y, 0, dy, 2), null); }
+    if (enters(x) || enters(x - 1) || enters(x + 1) || enters(x - 2) || !enters(x + 2)) continue;
+    gaps++;
+    assert.deepEqual(world.aside(m, x, y, 0, dy, 2), [1, 0], `${m.name} の ${x},${y}`);
+  }
+  assert.ok(gaps > 50 && posts > 5, `入口 ${gaps}、柱 ${posts}`);
 });
