@@ -8,7 +8,6 @@ import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
 const TRAVEL = 90; // これより遠くへは一度に移らない。遠さもここまでしか数えない
 const TRAFFIC_COST = 60; // 追う側がよく通る所
 const TRAP_COST = 20; // 見つかる前にマップの外へ出られない所
-const LEAVE = 4; // 追われているとき、追う側のいないマップへ出ることの良さ (秒)
 const JUMP = 30; // 動ける相手がこれより近くに見えたら、ワープで逃げる (半マス)
 const LOTTERY = 14; // 読まれないよう、行き先はくじで決める。いちばん良い所よりこれだけ劣るごとに、当たりが e 分の 1 になる
 const DOORSTEP_COST = 60; // 出てきた相手に、気付く間もなく触られる所
@@ -108,7 +107,7 @@ export class Runner {
     const pace = bot.hidden ? SPEED.hide / SPEED.normal : 1, count = this.#race(0.95 * pace / haste, seconds(FLEE));
 
     // 先回りされずに着ける場所ごとに、着いたときに相手がいる所を見積もり、そこから両者が最善を尽くして何秒もつかを比べる
-    const rest = (s) => (threats.some((c) => c.m === nav.spots[s].m) ? 0 : LEAVE) + (Math.min(threat[s], seconds(40)) / haste - own[s] * 0.4) / PER_SECOND, most = HORIZON * TURN * 2;
+    const rest = (s) => (Math.min(threat[s], seconds(40)) / haste - own[s] * 0.4) / PER_SECOND, most = HORIZON * TURN * 2;
     const score = (s) => {
       const walked = own[s] / pace * haste; // 着くまでに相手が進む距離 (遅れを含む)
       let c = s;
