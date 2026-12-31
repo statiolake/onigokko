@@ -1,5 +1,5 @@
 // 追う側の作戦。知れることとできることは、bot.js の Bot が全部。
-import { DASH, FREEZE, HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
+import { HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
 import { FAR, PER_SECOND } from "./nav.js";
 import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
@@ -16,6 +16,8 @@ const REST = 0.5; // 向かった先にいなかったときの、続きの探�
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
 const BRACE = HEAD_START - 1_000; // 追う側が動きだすまでは、隠れても意味がない
 const JUMPS = 0.4; // 同じマップに入られた相手が、ワープで逃げる見込み
+const SURE = 0.9; // BGM が鳴っているあいだ、だれかがこのマップにいる見込みを、これより下げない
+const DOUBT = 0.02; // 見当にない相手が鳴らしている見込み
 const SLACK = 7_000; // 逆算した時刻より、これだけ早く隠れることがある
 const HIDE_WHEN_LOST = 0.5; // 見失ったときに隠れている見込み
 
@@ -58,7 +60,8 @@ class Hunch {
     this.habit = Uint8Array.from({ length: PLACES }, () => Math.floor(bot.random() * 4)); // 隠れ方の癖。0: 定時のスキャンにだけ合わせる、1: 使えるときはいつも、2: いつもだが、定時のスキャンに間に合わなくなるなら取っておく、3: 定時のスキャンに間に合うよう、逆算した時刻に
     this.mark = new Int16Array(PLACES); // 最後のスキャンに映ったはずのマップ。隠れていたら -1
     this.alive = new Int32Array(PLACES);
-    this.shown = null; this.track = null;
+    this.pull = new Float64Array(PLACES); this.spot = new Int16Array(PLACES); this.end = new Float64Array(PLACES); // BGM を鳴らしている重み、そのときの区画、隠れが切れた時刻
+    this.track = null;
     this.seen = false; this.scan = bot.scans.get(id); this.nextScan = bot.nextScan; this.unread = false;
     this.#restart(this.#here(), 0, 0); // はじめは、すぐ隣から逃げだす
   }
@@ -99,7 +102,7 @@ class Hunch {
   }
 
   /** exposure: 自分が最後にスキャンされた節。相手がワープしたなら、そこにいる */
-  update(exposure, exposed, others) {
+  update(exposure, exposed) {
     const { bot } = this;
     const droned = exposed !== bot.exposed && bot.nextScan === this.nextScan && bot.opponents.length === 1;
     this.refuge = exposure !== null && bot.t - exposed > WARP_MIN_AGE + 500 ? this.#areaOf(exposure) : -1; // 相手がいま、スキャナワープで飛べる所
@@ -118,13 +121,56 @@ class Hunch {
     }
     this.#walk();
     if (droned && this.refuge >= 0 && bot.t < this.cameAt + 4_000) for (let i = 0; i < PLACES; i++) if (bot.random() < 0.85) this.#leave(i, this.refuge, bot.t, this.#here()); // 入ったとたんにドローンが来た。いま飛んだ相手が、次の逃げ道を用意している
-    this.#sift(clue, others);
+    this.#sift(clue);
   }
 
   /** 同じマップに、隠れずにいる見込み */
   near() {
     const { at, hide } = this, { t, m, nav } = this.bot;
     return at.reduce((n, a, i) => n + (nav.areas[a].m === m && t >= hide[i]), 0) / at.length;
+  }
+
+  /** この相手が BGM を鳴らしている見込み。隠れが切れたか、見当の外にいたことも考える。fresh: いま鳴りだした */
+  suspect(fresh) {
+    const { bot, at, hide, pull, spot, end } = this, { t, m, nav, random } = bot, { areas, areaBase } = nav, { dist } = this.roads, unseen = [];
+    for (let a = areaBase[m]; a < areaBase[m + 1]; a++) if (!bot.sees(areas[a])) unseen.push(a);
+    let sum = 0;
+    for (let i = 0; i < PLACES; i++) {
+      const a = at[i];
+      pull[i] = 0; spot[i] = a; end[i] = hide[i];
+      if (areas[a].m === m) {
+        if (t >= hide[i]) pull[i] = 1;
+        else if (!bot.sees(areas[a])) { pull[i] = 0.3; end[i] = fresh ? t : t - HIDE.cool * random(); }
+      } else if (unseen.length) {
+        for (const b of unseen) if (dist[a][b] < dist[a][spot[i]] || spot[i] === a) spot[i] = b;
+        pull[i] = DOUBT; end[i] = Math.min(t, hide[i]);
+      }
+      sum += pull[i];
+    }
+    return sum / PLACES;
+  }
+
+  /** 「もしも」のうち share を、BGM を鳴らしている所へ移す */
+  summon(share) {
+    const { at, to, hide, habit, mark, pull, spot, end } = this, { t, random } = this.bot;
+    const total = pull.reduce((a, b) => a + b, 0), slots = [];
+    for (let i = 0; i < PLACES; i++) if (pull[i] < 1) slots.push(i);
+    const count = Math.min(PLACES, Math.ceil(share * PLACES)) - (PLACES - slots.length);
+    if (!total || count <= 0) return;
+    // 重みの累積を等間隔に区切って写す。選び終わるまで元の見当は書き換えない
+    const copies = [], step = total / count;
+    let j = 0, sum = pull[0], draw = random() * step;
+    for (let k = 0; k < count; k++, draw += step) {
+      while (sum <= draw && j < PLACES - 1) sum += pull[++j];
+      copies.push([spot[j], at[j] === spot[j] ? to[j] : -1, end[j], habit[j], mark[j]]);
+    }
+    for (const [a, goal, until, h, last] of copies) {
+      const k = Math.floor(random() * slots.length), i = slots[k];
+      slots[k] = slots[slots.length - 1]; slots.pop();
+      hide[i] = until; habit[i] = h; mark[i] = last; at[i] = a;
+      if (goal >= 0) { to[i] = goal; this.#head(i, t); }
+      else this.#leave(i, a, t, this.#here());
+    }
   }
 
   /** 隠れられるのは 30 秒、そのあと 20 秒は隠れられない */
@@ -160,23 +206,19 @@ class Hunch {
   }
 
   /** 見聞きしたことと食い違う「もしも」を捨て、残ったもので埋める */
-  #sift(clue, others) {
-    const { bot, at, hide, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav, alone = bot.opponents.length === 1, heard = bot.alarm && alone;
+  #sift(clue) {
+    const { bot, at, hide, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav;
     const scan = bot.scans.get(this.id), shown = scan === this.scan ? null : scan.m ?? -1;
     this.scan = scan;
-    if (shown !== null) this.shown = null;
     const arrow = clue?.pointed && clue.t === t ? Math.atan2(clue.y - y, clue.x - x) : null;
-    if (this.m !== m) { this.m = m; this.cameAt = t; this.heard = false; this.met = false; this.rang = false; }
+    if (this.m !== m) { this.m = m; this.cameAt = t; this.met = false; this.rang = false; }
     if (this.rang && !bot.alarm) this.#react((i) => t >= hide[i]); // BGM が急にやんだ
-    else if (!heard && !this.met && t > this.cameAt + 700) { this.met = true; this.#react((i) => t < hide[i]); } // 隠れたままでも、相手には BGM が聞こえる
-    const rings = bot.alarm && !this.rang && !alone && !bot.visible.some((c) => !c.hidden); // 見えていないだれかがいる
-    this.rang = bot.alarm; this.heard = heard;
-    const doubt = rings && this.near() > 0 ? others : 1; // ほかの相手だけで BGM の説明がつく見込み
+    else if (!this.met && t > this.cameAt + 700) { this.met = true; this.#react((i) => t < hide[i]); } // 隠れたままでも、相手には BGM が聞こえる
+    this.rang = bot.alarm;
     let n = 0;
     for (let i = 0; i < PLACES; i++) {
       const a = areas[at[i]], here = a.m === m, faint = t < hide[i];
-      if (heard ? !here || faint : here && !faint && !bot.alarm) continue; // BGM
-      if (doubt < 1 && (!here || faint) && bot.random() > doubt) continue;
+      if (here && !faint && !bot.alarm) continue; // BGM
       if (here) {
         if (faint ? far(a, bot) < bot.level.notice * STILL : bot.sees(a)) continue;
         if (arrow !== null && Math.cos(Math.atan2(a.y - y, a.x - x) - arrow) < 0.9) continue;
@@ -184,8 +226,7 @@ class Hunch {
       if (shown !== null && mark[i] !== shown) continue;
       alive[n++] = i;
     }
-    if (shown !== null && shown >= 0 && n) this.shown = at[alive[n >> 1]]; // ワープで飛べる所の見当
-    if (n < PLACES) this.#refill(n, heard ? m : shown ?? -1, heard ? false : shown === null ? null : shown < 0);
+    if (n < PLACES) this.#refill(n, shown ?? -1, shown === null ? null : shown < 0);
     if (shown !== null && shown >= 0) for (let i = 0, foe = this.#here(); i < PLACES; i++) if (this.refuge < 0 || bot.random() < 0.5) this.#leave(i, at[i], t, foe, shown); // 居場所を知られたら移る
   }
 
@@ -234,6 +275,13 @@ export class Chaser {
   think() {
     const { bot } = this;
     this.#recall();
+    // 最初の定時スキャンまでは、出発時にスキャンされた仲間の位置へワープしてくる相手を待つ
+    if (this.guard && bot.t < this.guard.until && bot.m === this.guard.m && !bot.alarm && !bot.visible.length) {
+      if (bot.spot !== this.guard.spot) bot.go(this.guard.spot);
+      bot.plan = "ワープを待ち伏せ";
+      return;
+    }
+
     if (this.#opening()) return;
     if (bot.unread && !bot.visible.length && bot.running) return bot.readScans();
     if (bot.running && this.#items()) return;
@@ -252,20 +300,17 @@ export class Chaser {
     if (this.port === undefined) {
       // 仲間と番号順に分担し、相手を最後に見た側の船着き場へ急ぐ
       const rank = [...bot.friends.keys()].filter((id) => id < bot.id).length;
+      if (rank === 3) { // 4人目は開始地点を守る
+        this.port = null;
+        this.guard = { m: bot.m, spot: bot.spot, until: bot.nextScan };
+        return true;
+      }
       const target = bot.opponents[rank];
       const last = bot.memory.get(target);
       const east = last?.m === bot.m && last.x !== undefined ? last.x > bot.x : rank % 4 === 1;
       this.port = east ? 19 : 17;
-      // 一人で追うときは、追いついた後も足止めが残るよう、もっと近づいてから使う
-      const lead = bot.friends.size ? FREEZE : 2_000;
-      this.openingAt = HEAD_START + DASH.time - lead;
-      this.openingTarget = target;
     }
-    if (this.openingTarget !== undefined && bot.t >= this.openingAt) {
-      const target = this.openingTarget;
-      this.openingTarget = undefined;
-      if (bot.opponents.includes(target)) bot.use(ITEM.acid);
-    }
+    if (bot.alarm) bot.use(ITEM.acid); // 相手が隠れる前に足を止める
     if (!bot.moving) {
       const { areas, areaBase } = bot.nav;
       const middle = Math.floor((areaBase[this.port] + areaBase[this.port + 1]) / 2);
@@ -288,15 +333,27 @@ export class Chaser {
     const { bot, mind } = this, { hunches } = mind, foes = bot.opponents;
     for (const id of foes) if (!hunches.has(id)) hunches.set(id, new Hunch(bot, id));
     for (const id of hunches.keys()) if (!foes.includes(id)) hunches.delete(id);
-    const near = new Map(bot.alarm ? [...hunches].map(([id, h]) => [id, h.near()]) : []);
-    for (const [id, h] of hunches) h.update(mind.exposure, mind.exposed, 1 - [...near].reduce((p, [k, v]) => (k === id ? p : p * (1 - Math.max(v, 0.05))), 1));
+    for (const h of hunches.values()) h.update(mind.exposure, mind.exposed);
+    this.#listen();
     if (bot.exposed !== mind.exposed) { mind.exposed = bot.exposed; mind.exposure = bot.node; }
+  }
+
+  /** BGM が鳴っているのに姿が見えなければ、だれかがこのマップにいる。だれなのかは、全員の見当を比べて決める */
+  #listen() {
+    const { bot, mind } = this, fresh = bot.alarm && mind.quiet === bot.m, some = (list) => 1 - list.reduce((p, v) => p * (1 - v), 1);
+    mind.quiet = bot.alarm ? null : bot.m;
+    if (!bot.alarm || bot.visible.some((c) => !c.hidden)) return;
+    const list = [...mind.hunches.values()].filter((h) => !bot.visible.some((c) => c.id === h.id));
+    if (some(list.map((h) => h.near())) >= SURE) return;
+    const doubts = list.map((h) => h.suspect(fresh)), any = some(doubts);
+    if (!any) return;
+    list.forEach((h, i) => h.summon(doubts[i] / any));
   }
 
   #items() {
     const { bot, mind } = this, { t, level } = bot, prey = bot.visible[0];
     if (prey) {
-      if (t < prey.frozenUntil) return false;
+      if (prey.hidden || t < prey.frozenUntil) return false;
       const gap = far(bot, prey);
       return gap > 8 && gap < (level.sharp ? 55 : 40) && bot.use(ITEM.acid);
     }
@@ -304,17 +361,17 @@ export class Chaser {
       const scan = bot.scans.get(id), clue = bot.memory.get(id);
       return { id, scan, age: scan ? t - scan.t : Infinity, stale: clue ? t - clue.t : Infinity };
     });
-    const pick = (list) => list[Math.floor(bot.random() * list.length)]?.id;
-    // 30 秒たった位置へ飛ぶほうが、歩くより早いとき
-    const old = about.filter(({ scan, age, stale }) => scan && scan.m !== null && age > WARP_MIN_AGE + 1_000 && stale >= age - 3_000 && scan.m !== bot.m && this.#to(scan.m) > seconds(8));
-    if (old.length) return bot.use(ITEM.warp);
+    // 飛び先もドローンの相手もくじ。有力な候補が一つでもあれば試す
+    const jumps = about.filter(({ scan, age }) => scan && scan.m !== null && age > WARP_MIN_AGE + 1_000);
+    const farAway = jumps.some(({ scan, age, stale }) => stale >= age - 3_000 && scan.m !== bot.m && this.#to(scan.m) > seconds(8));
+    if (!bot.alarm && farAway) return bot.use(ITEM.warp);
     if (!level.sharp) return about.every((a) => a.stale > 12_000) && bot.use(ITEM.drone);
-    if (bot.alarm) return bot.latest !== undefined && t - bot.latest.t > 2_500 && !bot.pointing && bot.use(ITEM.pointer);
+    if (bot.alarm) return !bot.pointing && bot.use(ITEM.pointer);
     // 残りのドローンを、残り時間に割り振る
     const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * (bot.opponents.length > 1 && bot.items[ITEM.drone] <= 3 ? 0.7 : 0.3);
     if (t - mind.droneAt < pace || bot.nextScan - t < 8_000) return false;
-    const id = pick(about.filter(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0)));
-    if (id === undefined || !bot.use(ITEM.drone)) return false;
+    const useful = about.some(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0));
+    if (!useful || !bot.use(ITEM.drone)) return false;
     mind.droneAt = t;
     return true;
   }
@@ -392,7 +449,9 @@ export class Chaser {
     };
     const most = REST * byMap.reduce((a, b) => Math.max(a, b));
     let goal = keep, best = keep === null ? 0 : value(keep, seconds(LEAD)) * 1.8;
+
     for (const g of found) {
+      if (bot.alarm && areas[g].m !== m) continue; // 鳴っている間は新しい行き先をこのマップから選ぶ
       if (near[g] === FAR || near[g] < seconds(0.5) || (all[areas[g].m] + most) * late(near[g]) <= best) continue; // どう見ても、いまの一番に届かない
       const v = value(g);
       if (v > best) { best = v; goal = g; }
