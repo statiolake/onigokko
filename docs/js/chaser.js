@@ -15,6 +15,7 @@ const REST = 0.5; // 向かった先にいなかったときの、続きの探�
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
 const BRACE = HEAD_START - 1_000; // 追う側が動きだすまでは、隠れても意味がない
 const JUMPS = 0.85; // 同じマップに入られた相手が、ワープで逃げる見込み
+const SLACK = 7_000; // 逆算した時刻より、これだけ早く隠れることがある
 const HIDE_WHEN_LOST = 0.5; // 見失ったときに隠れている見込み
 
 const late = (d) => Math.exp(-d / seconds(PATIENCE)); // 道のり d の先で見つけることの価値
@@ -55,7 +56,7 @@ class Hunch {
     this.at = new Int16Array(PLACES); this.next = new Int16Array(PLACES); this.to = new Int16Array(PLACES); // いまの区画、次の区画、行き先
     this.due = new Float64Array(PLACES); // 次の区画に着く時刻
     this.hide = new Float64Array(PLACES).fill(-Infinity); // いつまで隠れているか
-    this.habit = Uint8Array.from({ length: PLACES }, () => Math.floor(bot.random() * 3)); // 隠れ方の癖。0: 定時のスキャンにだけ合わせる、1: 使えるときはいつも、2: いつもだが、定時のスキャンに間に合わなくなるなら取っておく
+    this.habit = Uint8Array.from({ length: PLACES }, () => Math.floor(bot.random() * 4)); // 隠れ方の癖。0: 定時のスキャンにだけ合わせる、1: 使えるときはいつも、2: いつもだが、定時のスキャンに間に合わなくなるなら取っておく、3: 定時のスキャンに間に合うよう、逆算した時刻に
     this.mark = new Int16Array(PLACES); // 最後のスキャンに映ったはずのマップ。隠れていたら -1
     this.alive = new Int32Array(PLACES);
     this.shown = null; this.track = null;
@@ -124,7 +125,10 @@ class Hunch {
   /** 隠れられるのは 30 秒、そのあと 20 秒は隠れられない */
   #cycle() {
     const { hide, habit } = this, { t, nextScan } = this.bot, wait = nextScan - t;
-    if (t > BRACE) for (let i = 0; i < PLACES; i++) if (t > hide[i] + HIDE.cool && (wait < 600 || (habit[i] && (wait > HIDE.time + HIDE.cool || (habit[i] === 1 && wait < HIDE.time))))) hide[i] = t + HIDE.time;
+    if (t <= BRACE) return;
+    const cycle = HIDE.time + HIDE.cool, scan = wait < 600, early = wait > cycle, timed = early && (t < HEAD_START + 1_000 || wait % cycle < SLACK);
+    const now = [scan, scan || early || wait < HIDE.time, scan || early, scan || timed]; // 癖ごとに、使えるなら隠れるか
+    for (let i = 0; i < PLACES; i++) if (now[habit[i]] && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time;
   }
 
   /** 見えている相手が隠れているかどうかで、隠れる周期を絞る */
@@ -261,7 +265,7 @@ export class Chaser {
     if (!level.sharp) return about.every((a) => a.stale > 12_000) && bot.use(ITEM.drone, pick(about));
     if (bot.alarm) return bot.latest !== undefined && t - bot.latest.t > 2_500 && !bot.pointing && bot.use(ITEM.pointer, bot.latest.id);
     // 残りのドローンを、残り時間に割り振る
-    const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * 0.3;
+    const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * (bot.opponents.length > 1 && bot.items[ITEM.drone] <= 3 ? 0.7 : 0.3);
     if (t - mind.droneAt < pace || bot.nextScan - t < 8_000) return false;
     const id = pick(about.filter(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0)));
     if (id === undefined || !bot.use(ITEM.drone, id)) return false;
