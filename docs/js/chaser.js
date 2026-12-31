@@ -9,6 +9,7 @@ const TRAVEL = 90; // 相手が一度に移る遠さの見込み (秒)
 const PATIENCE = 25; // 見つかるのがこれだけ遅れると、価値が e 分の 1 になる (秒)
 const GLANCE = 20_000; // 全体マップを見る間隔
 const SHARE = 0.4; // 仲間のほうが早く着く所へ、自分も行くことの価値
+const LEAD = 8; // いったん向かった所は、仲間がこれだけ早く着けるようになるまで譲らない (秒)
 const SHY = 0.25; // 隠れている見込みがこれより低いときに、ドローンを飛ばす
 const REST = 0.5; // 向かった先にいなかったときの、続きの探しやすさを見込む割合
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
@@ -212,7 +213,8 @@ export class Chaser {
     this.goal = null; // 探しに向かっている区画
     this.planAt = -Infinity;
     this.mind = bot.mind ??= { hunches: new Map(), exposed: bot.exposed, exposure: null, droneAt: -Infinity, mapAt: -Infinity }; // 強制移動しても忘れないこと
-    this.mass = new Float64Array(bot.nav.areas.length);
+    this.mass = new Float64Array(bot.nav.areas.length); // 区画ごとの見当の数。veil は、着くころに隠れているもの
+    this.veil = new Float64Array(bot.nav.areas.length);
     this.near = new Uint16Array(bot.nav.areas.length);
   }
 
@@ -305,10 +307,11 @@ export class Chaser {
   /** 見えない相手を探す。居場所の見当のうち、早く確かめられて、続きも探しやすい所へ向かう */
   #hunt() {
     const { bot, near } = this, { t, nav } = bot;
-    if (bot.moving && this.goal !== null && t < this.planAt + 1_000 && bot.alarm === this.alarmed) return;
+    const here = this.goal !== null && nav.dist(bot.node, nav.areas[this.goal].spot) < seconds(0.5); // 立ち止まらないよう、着く前に次を決める
+    if (bot.moving && this.goal !== null && !here && t < this.planAt + 1_000 && bot.alarm === this.alarmed) return;
     this.planAt = t; this.alarmed = bot.alarm;
     nav.areaDistances(bot.node, near);
-    this.goal = this.#outlook(bot.m, near, this.goal === nav.spots[bot.spot].area ? null : this.goal).goal;
+    this.goal = this.#outlook(bot.m, near, here ? null : this.goal).goal;
     bot.plan = "探す";
     if (this.goal === null) return;
     bot.go(nav.areas[this.goal].spot);
@@ -317,24 +320,26 @@ export class Chaser {
 
   /** マップ m の、全部の区画への距離が near の所から探すときの、いちばん良い行き先と価値。keep: 迷わないよう、はっきり良くなるまで変えない行き先 */
   #outlook(m, near, keep = null) {
-    const { bot, mass } = this, { t, nav } = bot, { areas, areaBase } = nav, { dist, after } = Roads.of(bot), byMap = new Float64Array(areaBase.length), found = [];
-    mass.fill(0);
+    const { bot, mass, veil } = this, { t, nav } = bot, { areas, areaBase } = nav, { dist, after } = Roads.of(bot), byMap = new Float64Array(areaBase.length), found = [];
+    mass.fill(0); veil.fill(0);
     for (const h of this.mind.hunches.values()) for (let i = 0; i < PLACES; i++) {
       const to = h.to[i], a = h.due[i] === Infinity || h.due[i] + dist[h.next[i]][to] / PER_SECOND * 1000 < t + near[to] / PER_SECOND * 1000 ? to : h.at[i]; // 着くころには、相手も着いている
-      if (!mass[a]) found.push(a);
-      mass[a]++; byMap[areas[a].m]++;
+      if (!mass[a] && !veil[a]) found.push(a);
+      if (t + near[a] / PER_SECOND * 1000 < h.hide[i]) veil[a]++; else { mass[a]++; byMap[areas[a].m]++; } // 隠れている相手は、入っただけでは分からない
     }
     const mates = [...bot.friends.values()].filter((f) => t - f.t < GLANCE * 2).map((f) => dist[nav.spots[f.spot].area]).filter((d) => d !== undefined);
-    const inside = found.filter((a) => areas[a].m === m);
-    const value = (g) => {
+    const inMap = byMap.reduce((lists) => (lists.push([]), lists), []);
+    for (const a of found) inMap[areas[a].m].push(a);
+    const value = (g, slack = 0) => {
       const at = areas[g].m, w = after[g];
       let sum = 0;
       if (at !== m) sum = byMap[at]; // 別のマップは、入れば BGM でいるかどうかが分かる
-      else for (const a of inside) if (inView(areas[a], areas[g], bot.level.sight)) sum += mass[a];
-      for (let k = 0; k < byMap.length; k++) if (k !== at) sum += REST * byMap[k] * w[k];
-      return sum * late(near[g]) * (mates.some((d) => d[g] < near[g]) ? SHARE : 1);
+      for (const a of inMap[at]) sum += (at === m && inView(areas[a], areas[g], bot.level.sight) ? mass[a] : 0) + (far(areas[a], areas[g]) < bot.level.notice ? veil[a] : 0);
+      let next = 0; // いなかったときの、次の行き先
+      for (let k = 0; k < byMap.length; k++) if (k !== at) next = Math.max(next, byMap[k] * w[k]);
+      return (sum + REST * next) * late(near[g]) * (mates.some((d) => d[g] + slack < near[g]) ? SHARE : 1);
     };
-    let goal = keep, best = keep === null ? 0 : value(keep) * 1.3;
+    let goal = keep, best = keep === null ? 0 : value(keep, seconds(LEAD)) * 1.8;
     for (const g of found) {
       if (near[g] === FAR || near[g] < seconds(0.5)) continue;
       const v = value(g);
