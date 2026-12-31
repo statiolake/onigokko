@@ -93,6 +93,8 @@ export class Bot {
   get dashReady() { return this.#p.dashReady; }
   get stuck() { return this.#game.stuck(this.#p); }
   get pointing() { return this.#p.pointer !== null && this.t < this.#p.pointer.until; }
+  /** メニューを操作しているので、歩けない */
+  get busy() { return this.#hands !== null; }
   get moving() { return this.#way.length > 0 || this.#trail.length > 0; }
   /** 残っている相手の id */
   get opponents() { return this.#game.opponents(this.#p).map((q) => q.id); }

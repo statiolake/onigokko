@@ -49,7 +49,7 @@ export class Runner {
     if (calm && bot.unread) return bot.readScans();
     const id = (enemy ?? bot.latest)?.id ?? bot.opponents[0], scan = bot.scans.get(id), age = scan ? t - scan.t : Infinity;
     const awake = !enemy || t >= enemy.frozenUntil, refuge = this.#refuge(scan);
-    this.safe = refuge && !bot.unread && age > WARP_MIN_AGE + 500 && bot.items[ITEM.warp] > 0; // 追う側が来るころには、ワープで逃げられる
+    this.safe = refuge && !bot.unread && age > WARP_MIN_AGE + 500 && bot.items[ITEM.warp] > 0;
     if (bot.alarm && awake && this.safe && bot.nextScan - t > 1_000 && bot.use(ITEM.warp, id)) return true;
     if (enemy) return awake && gap < (enemy.dashing ? 22 : 13) && bot.use(ITEM.acid, id);
     const clue = bot.latest;
@@ -63,7 +63,7 @@ export class Runner {
     return !bot.alarm && this.#recent(8_000).every((c) => bot.nav.dist(c.node, bot.spot) > seconds(CALM));
   }
 
-  /** スキャンした場所が、逃げ込む先になるだけ、ここから離れている */
+  /** スキャンした場所が、逃げ込む先になるだけ、ここから離れているか */
   #refuge(scan) {
     const { nav, node } = this.bot;
     return !!scan && scan.m !== null && nav.areaDistances(node).subarray(nav.areaBase[scan.m], nav.areaBase[scan.m + 1]).reduce((a, b) => Math.min(a, b), FAR) > seconds(REFUGE);
@@ -71,14 +71,14 @@ export class Runner {
 
   #run() {
     const { bot } = this, { t, nav, pursuit, node } = bot;
-    const exposed = bot.exposed > this.known; // 居場所を知られたら、すぐ移る
+    const exposed = bot.exposed > this.known; // 居場所を知られたら、場所を変える
     this.known = t;
     const threats = t < HEAD_START ? [] : this.#recent(8_000); // 追う側が動きだすまでは、落ち着いて遠くを選ぶ
     if (!threats.length) {
       if (bot.level.sharp && t > HEAD_START - bot.level.think * 2) this.#hide(); // ドローンはいつ来るか分からないので、使えるときは使っておく
       this.fled = null;
       if (!exposed && (bot.moving || this.settled)) return; // 居場所を知られるか、相手が来るまで動かない
-      this.settled = this.#retreat(exposed ? bot.m : null, exposed && this.safe);
+      this.settled = this.#retreat(!exposed ? () => true : this.safe ? (m) => m === bot.m : (m) => m !== bot.m); // ワープで逃げられるなら、出歩いて鉢合わせるより、場所だけ変える
       return;
     }
     this.settled = false;
@@ -187,25 +187,21 @@ export class Runner {
   /** 相手の位置まで分かっている、ms 以内の手がかり */
   #recent(ms) { return [...this.bot.memory.values()].filter((c) => c.node !== undefined && !c.warped && this.bot.t - c.t < ms); }
 
-  /** 追われていないうちに、相手から遠く、見つかっても別のマップへ逃げられる場所へ移る。相手に先回りされる道は通らない。leave: 離れたいマップ。行ける場所があったかを返す */
-  #retreat(leave = null, stay = false) {
-    if (stay) leave = null;
+  /** 追われていないうちに、相手から遠く、見つかっても別のマップへ逃げられる場所へ移る。相手に先回りされる道は通らない。wanted: 行きたいマップか。どこにもなければ問わない。行ける場所があったかを返す */
+  #retreat(wanted) {
     const { bot, own, open } = this, { nav, pursuit, node, t } = bot, clues = [...bot.memory.values()].map((c) => bot.spread(c));
     nav.distances(node, own);
     this.#threats([...bot.memory.values()].filter((c) => !c.warped && (c.node !== undefined || c.m !== bot.m) && t - c.t < OLD * 1_000), seconds(Math.max(0, HEAD_START - t) / 1000));
     const count = this.#race(0.95, seconds(TRAVEL));
-    let outside = false; // 離れたいマップから出られるなら、必ず出る
-    for (let i = 0; i < count && leave !== null; i++) outside ||= nav.spots[open[i]].m !== leave;
-    const spots = [];
-    let best = -Infinity;
+    const all = [];
     for (let i = 0; i < count; i++) {
       const s = open[i], { m, area, door } = nav.spots[s];
-      if (door || area < 0 || (outside && m === leave) || (stay && m !== bot.m) || own[s] < seconds(4)) continue;
+      if (door || area < 0 || own[s] < seconds(4)) continue;
       const score = clues.reduce((a, d) => Math.min(a, d[area]), seconds(TRAVEL)) - seconds(TRAFFIC_COST) * Math.min(1, pursuit.risk[s] * 10) - seconds(TRAP_COST) * pursuit.trap[s] - seconds(DOORSTEP_COST) * Math.max(0, 1 - this.doorstep[s] / seconds(DOORSTEP));
-      spots.push({ s, area, score });
-      best = Math.max(best, score);
+      all.push({ s, m, area, score });
     }
-    if (!spots.length) return stay ? this.#retreat(bot.m) : false;
+    if (!all.length) return false;
+    const fit = all.filter((a) => wanted(a.m)), spots = fit.length ? fit : all, best = spots.reduce((a, b) => Math.max(a, b.score), -Infinity);
     const pick = (list) => list[Math.floor(bot.random() * list.length)];
     const good = spots.filter((a) => a.score >= best - seconds(VARIETY)), area = pick([...new Set(good.map((a) => a.area))]); // 広い区画に偏らないよう、先に区画を選ぶ
     bot.plan = "待つ場所へ移る";

@@ -11,6 +11,7 @@ const SHY = 0.25; // 隠れている見込みがこれより低いときに、�
 const REST = 0.5; // 向かった先にいなかったときの、続きの探しやすさを見込む割合
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
 const OFTEN = 0.5; // 使えるときはいつも隠れる相手である見込み
+const BRACE = HEAD_START - 1_000; // 追う側が動きだすまでは、隠れても意味がない
 const JUMPS = 0.85; // 同じマップに入られた相手が、ワープで逃げる見込み
 const HIDE_WHEN_LOST = 0.5; // 見失ったときに隠れている見込み
 
@@ -51,11 +52,11 @@ class Hunch {
     this.bot = bot; this.id = id; this.roads = Roads.of(bot);
     this.at = new Int16Array(PLACES); this.next = new Int16Array(PLACES); this.to = new Int16Array(PLACES); // いまの区画、次の区画、行き先
     this.due = new Float64Array(PLACES); // 次の区画に着く時刻
-    this.hide = new Float64Array(PLACES); // いつまで隠れているか
+    this.hide = new Float64Array(PLACES).fill(-Infinity); // いつまで隠れているか
     this.often = Uint8Array.from({ length: PLACES }, () => (bot.random() < OFTEN ? 1 : 0)); // 使えるときはいつも隠れるか、定時のスキャンにだけ合わせるか
     this.mark = new Int16Array(PLACES); // 最後のスキャンに映ったはずのマップ。隠れていたら -1
     this.alive = new Int32Array(PLACES);
-    this.shown = null;
+    this.shown = null; this.track = null;
     this.seen = false; this.scan = bot.scans.get(id); this.radar = bot.radar; this.nextScan = bot.nextScan; this.unread = false;
     this.#restart(this.#here(), 0, 0); // はじめは、すぐ隣から逃げだす
   }
@@ -69,14 +70,14 @@ class Hunch {
     return best;
   }
 
-  /** i 番目が t に区画 a を出て、よさそうな所へ向かう。foe: 避けたい追う側の区画。leaving: 離れたいマップ */
-  #leave(i, a, t, foe, leaving = -1) {
-    const { bot, roads } = this, { areas } = bot.nav, own = roads.dist[a], threat = roads.dist[foe];
+  /** i 番目が t に区画 a を出て、よさそうな所へ向かう。foe: 避けたい追う側の区画。leaving: 離れたいマップ。from: 少し前にいた区画。引き返す行き先は選びにくい */
+  #leave(i, a, t, foe, leaving = -1, from = a) {
+    const { bot, roads } = this, { areas } = bot.nav, own = roads.dist[a], threat = roads.dist[foe], past = roads.dist[from];
     let best = -Infinity, to = a;
     for (let k = 0; k < 6; k++) {
       const b = Math.floor(bot.random() * areas.length);
       if (own[b] > seconds(TRAVEL)) continue;
-      const v = roads.charm[b] + Math.min(TRAVEL, threat[b] / PER_SECOND) - (threat[b] < own[b] ? 60 : 0) - (areas[b].m === leaving ? 60 : 0) + 30 * bot.random();
+      const v = roads.charm[b] + Math.min(TRAVEL, threat[b] / PER_SECOND) - (threat[b] < own[b] ? 60 : 0) - (areas[b].m === leaving ? 60 : 0) - Math.min(60, (past[a] + own[b] - past[b]) / PER_SECOND * 30) + 30 * bot.random();
       if (v > best) { best = v; to = b; }
     }
     this.at[i] = a; this.to[i] = to; this.#head(i, t);
@@ -87,37 +88,62 @@ class Hunch {
   }
 
   /** 居場所が分かった所からやり直す */
-  #restart(a, t, hiding) {
+  #restart(a, t, hiding, from = a) {
     const foe = this.#here();
     for (let i = 0; i < PLACES; i++) {
-      this.hide[i] = this.bot.random() < hiding ? t + HIDE.time : -Infinity;
-      this.#leave(i, a, t, foe);
+      if (!this.often[i] && t > BRACE && t > this.hide[i] + HIDE.cool && this.bot.random() < hiding) this.hide[i] = t + HIDE.time;
+      this.#leave(i, a, t, foe, -1, from);
     }
   }
 
   /** exposure: 自分が最後にスキャンされた節。相手がワープしたなら、そこにいる */
   update(exposure, exposed) {
     const { bot } = this;
+    const droned = exposed !== bot.exposed && bot.nextScan === this.nextScan && bot.opponents.length === 1;
     this.refuge = exposure !== null && bot.t - exposed > WARP_MIN_AGE + 500 ? this.#areaOf(exposure) : -1; // 相手がいま、スキャナワープで飛べる所
-    if (bot.visible.some((c) => c.id === this.id)) { this.seen = true; return; } // 見えているあいだは、見当は要らない
+    if (bot.visible.some((c) => c.id === this.id)) {
+      if (!this.seen || bot.t > this.track.t + 2_000) this.track = { t: bot.t, last: this.seen ? this.track.area : undefined, area: this.#areaOf(bot.memory.get(this.id).node) };
+      this.seen = true;
+      this.#cycle();
+      this.#watch(bot.memory.get(this.id).hidden);
+      return;
+    } // 見えているあいだは、見当は要らない
     const clue = bot.memory.get(this.id);
     if (this.seen) {
       this.seen = false;
-      const node = clue.warped ? exposure : clue.node; // スキャンで上書きされていれば、マップしか分からない
-      if (node !== null && node !== undefined) this.#restart(this.#areaOf(node), clue.t, clue.warped ? 0 : HIDE_WHEN_LOST);
+      const area = clue.warped && this.refuge >= 0 ? this.refuge : clue.node === undefined ? this.track.area : this.#areaOf(clue.node); // 見失ってすぐスキャンを読むと、手がかりはマップだけになる
+      if (area >= 0) this.#restart(area, clue.t, clue.warped ? 0 : HIDE_WHEN_LOST, clue.warped ? undefined : this.track.last ?? this.track.area);
     }
     this.#walk();
+    if (droned && this.refuge >= 0 && bot.t < this.cameAt + 4_000) for (let i = 0; i < PLACES; i++) if (bot.random() < 0.85) this.#leave(i, this.refuge, bot.t, this.#here()); // 入ったとたんにドローンが来た。いま飛んだ相手が、次の逃げ道を用意している
     this.#sift(clue);
   }
 
+  /** 隠れられるのは 30 秒、そのあと 20 秒は隠れられない */
+  #cycle() {
+    const { hide, often } = this, { t, nextScan } = this.bot, wait = nextScan - t;
+    if (t > BRACE) for (let i = 0; i < PLACES; i++) if (t > hide[i] + HIDE.cool && (wait < 600 || (often[i] && (wait < HIDE.time || wait > HIDE.time + HIDE.cool)))) hide[i] = t + HIDE.time;
+  }
+
+  /** 見えている相手が隠れているかどうかで、隠れる周期を絞る */
+  #watch(hidden) {
+    const { alive, hide, often } = this, { t, random } = this.bot;
+    let n = 0;
+    for (let i = 0; i < PLACES; i++) if (t < hide[i] === hidden) alive[n++] = i;
+    for (let i = 0; i < PLACES; i++) {
+      if (t < hide[i] === hidden) continue;
+      if (n) { const j = alive[Math.floor(random() * n)]; hide[i] = hide[j]; often[i] = often[j]; }
+      else hide[i] = hidden ? t + HIDE.time * random() : t - HIDE.cool * random();
+    }
+  }
+
   #walk() {
-    const { bot, at, next, due, hide, often, mark } = this, { t } = bot, { areas } = bot.nav;
+    const { bot, at, next, due, hide, mark } = this, { t } = bot, { areas } = bot.nav;
     for (let i = 0; i < PLACES; i++) while (due[i] <= t) { at[i] = next[i]; this.#head(i, due[i]); }
     if (bot.nextScan !== this.nextScan) {
       this.nextScan = bot.nextScan; this.unread = false;
     }
-    const wait = bot.nextScan - t;
-    if (t > HEAD_START - 1_000) for (let i = 0; i < PLACES; i++) if (t > hide[i] + HIDE.cool && (wait < 600 || (often[i] && (wait < HIDE.time || wait > HIDE.time + HIDE.cool)))) hide[i] = t + HIDE.time;
+    this.#cycle();
     if (bot.unread && !this.unread) for (let i = 0; i < PLACES; i++) mark[i] = t < hide[i] ? -1 : areas[at[i]].m;
     this.unread = bot.unread;
   }
@@ -146,7 +172,7 @@ class Hunch {
       alive[n++] = i;
     }
     if (shown !== null && shown >= 0 && n) this.shown = at[alive[n >> 1]]; // ワープで飛べる所の見当
-    if (n < PLACES) this.#refill(n, heard ? m : shown ?? -1);
+    if (n < PLACES) this.#refill(n, heard ? m : shown ?? -1, heard ? false : shown === null ? null : shown < 0);
     if (shown !== null && shown >= 0) for (let i = 0, foe = this.#here(); i < PLACES; i++) this.#leave(i, at[i], t, foe, shown); // 居場所を知られたら移る
   }
 
@@ -156,12 +182,12 @@ class Hunch {
     for (let i = 0; i < PLACES; i++) {
       if (nav.areas[at[i]].m !== m || !which(i)) continue;
       if (refuge >= 0 && nav.areas[refuge].m !== m && random() < JUMPS) this.#leave(i, refuge, t, foe);
-      else if (t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time;
+      else if (t > BRACE && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time;
     }
   }
 
-  /** within: いるはずのマップ。分からなければ -1 */
-  #refill(n, within) {
+  /** within: いるはずのマップ。分からなければ -1。hidden: 隠れているか。分からなければ null */
+  #refill(n, within, hidden) {
     const { bot, at, to, next, due, hide, often, mark, alive } = this, { t, nav, random } = bot, foe = this.#here();
     const from = within < 0 ? 0 : nav.areaBase[within], size = (within < 0 ? nav.areas.length : nav.areaBase[within + 1]) - from;
     for (let i = 0, k = 0; i < PLACES; i++) {
@@ -174,7 +200,7 @@ class Hunch {
         let a = from + Math.floor(random() * size);
         for (let c = 0; c < 4; c++) { const b = from + Math.floor(random() * size); if (bot.searched[b] < bot.searched[a]) a = b; }
         at[i] = to[i] = next[i] = a; due[i] = Infinity; mark[i] = nav.areas[a].m;
-        hide[i] = within === -1 && !bot.alarm ? t + (HIDE.time + HIDE.cool) * random() - HIDE.cool : -Infinity; often[i] = random() < OFTEN ? 1 : 0;
+        if (hidden !== null && t < hide[i] !== hidden) hide[i] = hidden ? t + HIDE.time * random() : t - HIDE.cool * random();
       }
     }
   }
@@ -270,7 +296,9 @@ export class Chaser {
     nav.areaDistances(bot.node, near);
     this.goal = this.#outlook(bot.m, near, this.goal === nav.spots[bot.spot].area ? null : this.goal).goal;
     bot.plan = "探す";
-    if (this.goal !== null) bot.go(nav.areas[this.goal].spot);
+    if (this.goal === null) return;
+    bot.go(nav.areas[this.goal].spot);
+    if (bot.level.sharp && near[this.goal] > seconds(2) && !bot.opponents.some((id) => { const s = bot.scans.get(id); return s && s.m !== null && t - s.t < WARP_MIN_AGE + 2_000; })) this.#dash();
   }
 
   /** マップ m の、全部の区画への距離が near の所から探すときの、いちばん良い行き先と価値。keep: 迷わないよう、はっきり良くなるまで変えない行き先 */

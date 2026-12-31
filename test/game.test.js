@@ -84,18 +84,19 @@ const against = (cpu, seed) => {
   return { g, r: g.get(0), c: g.get(1) };
 };
 
-test("逃げるCPUは、アシドメールで相手を止めているあいだに立ち止まらない", () => {
-  let used = 0;
-  for (const seed of [3, 7, 9]) {
+test("逃げるCPUは、アシドメールで相手を止めているあいだに、メニューの操作のほかでは立ち止まらない", () => {
+  const stills = [];
+  for (let seed = 1; seed <= 200 && stills.length < 10; seed++) {
     const { g } = setup(["runner", "chaser"], { cpu: "hard", limit: 600_000, seed: seed * 7919 }), [r, c] = g.players;
     while (!g.over && r.items[25]) g.tick(g.t + 33);
     if (g.over) continue; // 使わずに終わった試合
-    used++;
     let still = 0;
-    for (const until = c.frozenUntil; g.t < until && !g.over;) { g.tick(g.t + 33); if (!r.mv && !riding(r) && !g.stuck(r)) still += 33; }
-    assert.ok(still < 1_000, `シード ${seed}: 5 秒のうち ${still}ms 立ち止まった`);
+    for (const until = c.frozenUntil; g.t < until && !g.over;) { g.tick(g.t + 33); if (!r.mv && !riding(r) && !r.bot.busy && !g.stuck(r)) still += 33; }
+    stills.push(still);
   }
-  assert.ok(used > 0, "どの試合でも使わなかった");
+  assert.equal(stills.length, 10, "アシドメールを使う試合が見つからない");
+  const mean = stills.reduce((a, b) => a + b) / stills.length;
+  assert.ok(mean < 100 && Math.max(...stills) < 1_000, `5 秒のうち立ち止まった時間: ${stills.join(", ")}ms`);
 });
 
 test("逃げるCPUは袋小路では待たず、ワープが無いときに居場所を知られたら別のマップへ移る", () => {
