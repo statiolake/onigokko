@@ -14,6 +14,7 @@ const LOTTERY = 14; // 読まれないよう、行き先はくじで決める。
 const DOORSTEP_COST = 60; // 出てきた相手に、気付く間もなく触られる所
 const DOORSTEP = 5; // 出入口からこれより近い所 (秒)
 const OLD = 60; // 追う側の居場所の手がかりを、道を選ぶのに使う長さ (秒)
+const LATE = 7; // ハイディングを、逆算した時刻よりどれだけ早く使ってよいか (秒)
 const CALM = 10; // 追う側がこれより近いあいだは、急がないメニューを開かない (秒)
 const OWN = 15; // ワープで逃げ込む先に、自分の受け持ちを選ぶことの良さ (秒)
 const REFUGE = 3; // ワープで逃げ込む先は、これより遠いこと (秒)
@@ -96,7 +97,7 @@ export class Runner {
     this.known = bot.exposed;
     const threats = t < HEAD_START ? [] : this.#recent(8_000); // 追う側が動きだすまでは、落ち着いて遠くを選ぶ
     if (!threats.length) {
-      if (bot.level.sharp && t > HEAD_START - bot.level.think * 2) this.#hide(); // ドローンはいつ来るか分からないので、使えるときは使っておく
+      if (bot.level.sharp && t > HEAD_START - bot.level.think * 2) this.#hide();
       this.fled = null;
       if (!exposed && (bot.moving || this.settled)) return; // 居場所を知られるか、相手が来るまで動かない
       this.settled = this.#retreat(exposed);
@@ -198,10 +199,11 @@ export class Runner {
     bot.approach(goal);
   }
 
-  /** 次の定時のスキャンまでに使い直せないなら、その直前まで取っておく。スキャンのあと 30 秒は、ワープでも逃げられない */
+  /** 開始直後はドローンが飛んでくるので隠れる。そのあとは、定時のスキャンと、続く 30 秒 (ワープでも逃げられない) を隠れて過ごせるよう、スキャンから逆算した時刻に使う。早く使っても回数は増えず、足が遅くなるだけ */
   #hide() {
-    const { bot } = this, wait = bot.nextScan - bot.t;
-    if (bot.t < bot.hideReady || (wait > bot.level.think * 2 && wait < HIDE.time + HIDE.cool)) return;
+    const { bot } = this, { t, level } = bot, wait = bot.nextScan - t, cycle = HIDE.time + HIDE.cool;
+    if (t < bot.hideReady) return;
+    if (t > HEAD_START + 1_000 && wait > level.think * 2 && (wait < cycle || wait % cycle > LATE * 1_000)) return;
     bot.skill();
   }
 

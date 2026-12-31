@@ -115,9 +115,9 @@ test("逃げるCPUは袋小路では待たず、ワープが無いときに居�
     run(g, Math.max(g.t, HEAD_START + 40_000));
     r.hideUntil = 0;
     g.use(1, 28, 0);
-    const { m } = r.scan;
-    settle();
-    assert.notEqual(r.m, m);
+    const { m, t } = r.scan;
+    while (r.m === m && g.t < t + 40_000) g.tick(g.t + 33); // 出たあとで追われて戻るのは構わない
+    assert.notEqual(r.m, m, `シード ${seed}: 居場所を知られたのに、マップ ${m} から出ない`);
   }
   assert.ok(havens.size >= 4, `待つ場所が ${havens.size} 通りしかない`);
 });
