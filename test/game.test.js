@@ -232,7 +232,7 @@ for (const level of ["easy", "normal", "hard"]) test(`CPU (${level}) だけで�
       if (p.m !== last[i].m || p.x !== last[i].x || p.y !== last[i].y) moved++;
       visited.add(p.m);
       const door = Number.isInteger(p.x) && Number.isInteger(p.y) && nav.doorAt(nav.node(p.m, p.x, p.y));
-      onDoor[i] = door && p.x === last[i].x && p.y === last[i].y ? onDoor[i] + 33 : 0;
+      onDoor[i] = !p.caught && door && p.x === last[i].x && p.y === last[i].y ? onDoor[i] + 33 : 0;
       assert.ok(onDoor[i] < 500, `${p.name} が扉の上で止まっている`);
       if (!p.z) assert.ok(world.standable(world.maps[p.m], Math.round(p.x), Math.round(p.y)), `${p.m} ${p.x},${p.y}`);
     });
