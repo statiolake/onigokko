@@ -71,9 +71,9 @@ function receive(msg) {
     case "lobby": lobby = msg; if (!play && !refreshing) { show("lobby"); drawLobby(); } return;
     case "note": return ui.note(msg.text);
     case "start":
+      show("game");
       play = new Play({ world, renderer, atlas, ui, hud, input, link, start: msg, quit: room && (() => room.toLobby()) });
       $("result").hidden = true;
-      show("game");
       window.focus(); // 枠の外が選ばれていても、キーを受け取る
       return;
     case "refresh": return refresh();
