@@ -45,7 +45,7 @@ test("階段では、押しっぱなしにしても来た階へ戻らない。�
   assert.deepEqual(walk(5, 3, 46, [[2, 2_000], [0, 50], [2, 500]]), [5, 6, 5]);
 });
 
-test("定時のスキャンの結果は、相手全員のぶんが右上に並ぶ", () => {
+test("スキャンの結果は、定時なら相手全員のぶん、ドローンなら調べた 1 人のぶんが右上に出る", () => {
   const lines = [], ui = { ...quiet, log: (kind, ...parts) => lines.push(parts.map((p) => p.name ?? p).join("")) };
   const players = [["a", "runner"], ["b", "runner"], ["c", "chaser"], ["d", "chaser"], ["e", "chaser"], ["f", "chaser"]].map(([name, role], i) => ({ id: i + 1, name, role }));
   const play = new Play({ world, renderer: { draw() {} }, atlas: null, ui, hud: { draw() {} }, input: { dir: () => 0 }, link: { send() {} }, start: { you: 1, settings: { limit: 0, caught: "watch" }, players } });
@@ -55,4 +55,6 @@ test("定時のスキャンの結果は、相手全員のぶんが右上に並�
   for (const [id, m] of [[1, 2], [2, 2], [3, 2], [4, 5], [5, 2], [6, null]]) play.receive({ type: "scan", id, scan: m === null ? { t: 130_000, hidden: true } : { t: 130_000, m, x: 1, y: 1, hidden: false } });
   play.receive({ type: "scanned" });
   assert.deepEqual(lines, ["位置情報が更新された", `c、e：${world.maps[2].name}`, `d：${world.maps[5].name}`, "f：不明"]);
+  play.receive({ type: "scanned", drone: 4 });
+  assert.equal(lines.at(-1), `ドローン　d：${world.maps[5].name}`);
 });

@@ -47,7 +47,7 @@ export class Play {
       case "me": return this.#update(msg);
       case "place": return this.#place(msg);
       case "scan": this.roster.get(msg.id).scan = msg.scan; return;
-      case "scanned": playSe("scan"); if (!msg.drone) this.#logScan(); return;
+      case "scanned": playSe("scan"); return this.#logScan(msg.drone);
       case "say": return this.busy ? this.ui.note(msg.text) : this.#script((g) => g.say(msg.text));
       case "renamed": this.roster.get(msg.id).name = msg.name; return;
       case "caught": return this.#caught(msg);
@@ -89,12 +89,14 @@ export class Play {
     if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
     this.logCatch({ id, by });
   }
-  /** 定時のスキャンの結果。相手のいたマップを、マップごとにまとめて並べる。観戦中は居場所が見えているので出さない */
-  #logScan() {
+  /** スキャンの結果。drone: 自分のドローンが調べた人の id。定時のスキャンなら、相手のいたマップをマップごとにまとめて並べる。観戦中は居場所が見えているので出さない */
+  #logScan(drone) {
+    const who = ({ id, name }) => ({ name, role: this.#flag(id, FLAG.chaser) ? "chaser" : "runner" }), where = ({ scan }) => (scan.hidden ? "不明" : this.world.maps[scan.m].name);
+    if (drone !== undefined) { const p = this.roster.get(drone); return this.ui.log("news", "ドローン　", who(p), `：${where(p)}`); }
     this.ui.log("news", "位置情報が更新された");
     if (this.me.caught) return;
-    const at = Map.groupBy(this.#opponents.filter((p) => p.scan), ({ scan }) => (scan.hidden ? "不明" : this.world.maps[scan.m].name));
-    for (const [place, found] of at) this.ui.log("news", ...found.flatMap(({ name, id }, i) => [...(i ? ["、"] : []), { name, role: this.#flag(id, FLAG.chaser) ? "chaser" : "runner" }]), `：${place}`);
+    const at = Map.groupBy(this.#opponents.filter((p) => p.scan), where);
+    for (const [place, found] of at) this.ui.log("news", ...found.flatMap((p, i) => [...(i ? ["、"] : []), who(p)]), `：${place}`);
   }
   logCatch({ id, by }) { this.ui.log(id === this.id || by === this.id ? "catch mine" : "catch", { name: this.roster.get(by).name, role: "chaser" }, " → ", { name: this.roster.get(id).name, role: "runner" }); }
 
