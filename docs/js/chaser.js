@@ -332,7 +332,7 @@ export class Chaser {
     }
 
     if (this.#opening()) return;
-    if (bot.unread && !bot.visible.length && bot.running) return bot.readMap();
+    if (bot.unread && !bot.visible.length && bot.running) return this.#read();
     if (bot.running && this.#items()) return;
     if (this.#glance()) return;
     if (!bot.stuck) this.#chase();
@@ -377,8 +377,14 @@ export class Chaser {
   #glance() {
     const { bot, mind } = this;
     if (!bot.level.sharp || !bot.running || bot.visible.length || bot.alarm || bot.t < mind.mapAt + GLANCE || !bot.friends.size) return false;
-    mind.mapAt = bot.t;
-    return bot.readMap();
+    return this.#read();
+  }
+
+  // スキャンを読んだときにも仲間の位置は更新される。
+  #read() {
+    if (!this.bot.readMap()) return false;
+    this.mind.mapAt = this.bot.t;
+    return true;
   }
 
   #recall() {
