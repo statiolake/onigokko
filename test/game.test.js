@@ -153,6 +153,20 @@ test("CPUに見えるのは、人の画面に映る範囲。マップの端で�
   assert.equal(see({ m: 8, x: 2, y: 2 }, { m: 8, x: 57, y: 28 }), true, "画面より小さいマップは全部");
 });
 
+test("逃げるCPUは、いまいる所がいちばん良ければ、隣と行き来せずに留まる", () => {
+  const { g } = setup(["runner", "chaser"], { cpu: "hard" }), [r, c] = g.players;
+  c.bot = null; // 壁の向こうに見えたまま動かない
+  run(g, HEAD_START - 1_000);
+  [r.m, r.x, r.y] = [17, 133, 30]; r.items = {};
+  r.bot.reset();
+  go(g, 1, 17, 112, 46);
+  run(g, HEAD_START + 3_000);
+  let walked = 0;
+  while (g.t < HEAD_START + 13_000) { const { x, y } = r; g.tick(g.t + 33); walked += Math.hypot(r.x - x, r.y - y); }
+  assert.ok(r.bot.visible.length, "相手が見えている");
+  assert.ok(walked < 8, `10 秒で ${walked.toFixed(0)} 半マス歩いた`);
+});
+
 test("違うマップなら同じ座標でも捕まらない", () => {
   const { g, of } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50); go(g, 1, 2, 50, 50);

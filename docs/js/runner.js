@@ -139,13 +139,13 @@ export class Runner {
     let goal = null, best = -Infinity;
     for (let i = 0; i < count; i++) {
       const s = this.open[i];
-      if (most + rest(s) <= best || nav.spots[s].door || s === bot.spot) continue; // どんなに長くもっても、いまの一番に届かない
+      if (most + rest(s) <= best || nav.spots[s].door) continue; // どんなに長くもっても、いまの一番に届かない
       const v = score(s);
       if (v > best) { best = v; goal = s; }
     }
     if (goal === null) return this.#cornered(threats);
-    // 似たような行き先のあいだで迷わないよう、はっきり良くなるまで変えない。着いた所には留まらない
-    if (this.fled !== null && this.fled !== bot.spot && this.mark[this.fled] === this.stamp && best - score(this.fled) < 1) goal = this.fled;
+    // 似たような行き先のあいだで迷わないよう、はっきり良くなるまで変えない。いまいる所がいちばん良ければ留まる
+    if (this.fled !== null && this.mark[this.fled] === this.stamp && best - score(this.fled) < 1) goal = this.fled;
     this.fled = goal;
     bot.plan = "逃げる";
     bot.go(...this.#trace(goal));
