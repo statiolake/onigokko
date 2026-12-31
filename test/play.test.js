@@ -15,7 +15,7 @@ const quiet = { clear() {}, clearNotes() {}, note() {}, log() {}, atlasOpen: fal
 /** (m, x, y) に立ち、keys の [向き, ミリ秒] を順に押して、いたマップを順に返す */
 function walk(m, x, y, keys) {
   let dir = 0;
-  const play = new Play({ world, renderer: { draw() {} }, atlas: null, ui: quiet, input: { dir: () => dir }, link: { send() {} }, start: { you: 1, settings: { limit: 0, caught: "watch" }, players: [{ id: 1, name: "a", role: "runner" }] } });
+  const play = new Play({ world, renderer: { draw() {} }, atlas: null, ui: quiet, hud: { draw() {} }, input: { dir: () => dir }, link: { send() {} }, start: { you: 1, settings: { limit: 0, caught: "watch" }, players: [{ id: 1, name: "a", role: "runner" }] } });
   play.receive({ type: "me", role: "runner", caught: false, items: {}, hideUntil: 0, hideReady: 0, dashUntil: 0, dashReady: 0, frozenUntil: 0, pointer: null });
   play.t = 1;
   play.receive({ type: "place", epoch: 1, m, x, y });

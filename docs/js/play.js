@@ -1,5 +1,5 @@
 // 試合中の 1 人ぶんの画面と操作。自分の移動はここで決め、ホストへ位置を知らせる。
-import { DIRS, FERRY_WAIT, FLOORS, World, dirOf, elevatorExit, elevatorWait } from "./world.js";
+import { DIRS, FERRY_WAIT, FLOORS, VIEW, World, cameraAt, dirOf, elevatorExit, elevatorWait } from "./world.js";
 import { DASH, HEAD_START, HIDE, ITEMS, READY, ROLE, SPEED, USABLE, scanAge } from "./rules.js";
 import { playBgm, playSe } from "./audio.js";
 
@@ -16,8 +16,8 @@ const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${M
 const placed = (e) => ({ ...e, source: e, wait: Math.random() * 1000, ...(e.at && { x: e.at[0], y: e.at[1], d: e.dir ?? 2 }) });
 
 export class Play {
-  constructor({ world, renderer, atlas, ui, input, link, start, quit = null }) {
-    Object.assign(this, { world, renderer, atlas, ui, input, link, quit, settings: start.settings, id: start.you });
+  constructor({ world, renderer, atlas, ui, hud, input, link, start, quit = null }) {
+    Object.assign(this, { world, renderer, atlas, ui, hud, input, link, quit, settings: start.settings, id: start.you });
     this.roster = new Map(start.players.map((p) => [p.id, { ...p, scan: null }]));
     this.others = new Map(); // id -> 表示中の位置
     this.states = new Map(); // id -> 最後に届いた状態
@@ -88,7 +88,7 @@ export class Play {
     if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
     this.logCatch({ id, by });
   }
-  logCatch({ id, by }) { this.ui.log("catch", { name: this.roster.get(by).name, role: "chaser" }, " → ", { name: this.roster.get(id).name, role: "runner" }); }
+  logCatch({ id, by }) { this.ui.log(id === this.id || by === this.id ? "catch mine" : "catch", { name: this.roster.get(by).name, role: "chaser" }, " → ", { name: this.roster.get(id).name, role: "runner" }); }
 
   /** 勝敗は、試合が始まったときの役で決まる。見ていただけの人は、勝ったほうの側とする */
   #finish(winner) {
@@ -145,7 +145,6 @@ export class Play {
     if (changed) {
       const m = this.world.maps[id];
       this.map = Object.assign(Object.create(m), { events: m.events.filter((e) => !e.stages || this.#stage(e) < e.stages.length).map(placed) });
-      this.ui.log("place", m.name);
     }
     this.#sendPos();
   }
@@ -262,6 +261,7 @@ export class Play {
     if (key === "cancel") { playSe("menu"); return this.#script((g) => this.#menu(g)); }
     const command = this.#commands.find((c) => c.signal === key);
     if (command) { playSe("menu"); return this.#script(command.run); }
+    if (key.startsWith("item")) return this.#use(USABLE[Number(key.slice(4)) - 1]);
     if (key === "ok" && !this.step && !this.#stuck) {
       const e = this.world.facing(this.map, this.pos.x, this.pos.y, this.pos.d);
       if (e) this.#event(e);
@@ -343,7 +343,7 @@ export class Play {
     return [
       map,
       { label: "アイテム", key: "I", signal: "items", detail: "持っているアイテムを使う。", run: (g) => this.#items(g) },
-      { label: skill.name, count: skill.status, key: runner ? "H" : "V", signal: "skill", off: !skill.ready, detail: skill.text, run: () => { this.link.send({ type: "skill" }); } },
+      { label: skill.name, count: skill.status, key: skill.key, signal: "skill", off: !skill.ready, detail: skill.text, run: () => { this.link.send({ type: "skill" }); } },
       ...quit,
     ];
   }
@@ -352,8 +352,11 @@ export class Play {
     const { me, t } = this, seconds = (ms) => Math.ceil(ms / 1000), runner = me.role === "runner";
     const [name, rule, until, ready, effect] = runner ? ["ハイディング", HIDE, me.hideUntil, me.hideReady, "体が薄くなり、スキャンにも映らない。足は少し遅くなる。"] : ["ダッシュ", DASH, me.dashUntil, me.dashReady, "足が速くなる。"];
     const opens = runner ? ready : Math.max(ready, HEAD_START);
+    const using = t < until, open = t >= opens;
     return {
-      name, ready: t >= opens, text: `${effect}\n${rule.time / 1000}秒間つづき、そのあと${rule.cool / 1000}秒は使えない。`,
+      name, key: runner ? "H" : "V", state: using ? "using" : open ? "ready" : "cooling", left: seconds((using ? until : opens) - t),
+      fill: using ? (until - t) / rule.time : open ? 1 : Math.max(0, 1 - (opens - t) / rule.cool),
+      ready: open, text: `${effect}\n${rule.time / 1000}秒間つづき、そのあと${rule.cool / 1000}秒は使えない。`,
       status: t < until ? `使用中 あと${seconds(until - t)}秒` : t < opens ? `あと${seconds(opens - t)}秒` : "",
     };
   }
@@ -369,11 +372,13 @@ export class Play {
 
   async #items(g) {
     const n = await g.choose("アイテム", USABLE.map((id) => {
-      const count = this.me.items[id];
-      return { label: ITEMS[id].name, count: `×${count}`, detail: ITEMS[id].text, off: !count || this.t < HEAD_START };
+      return { label: ITEMS[id].name, count: `×${this.me.items[id]}`, key: String(USABLE.indexOf(id) + 1), detail: ITEMS[id].text, off: !this.#usable(id) };
     }));
-    if (n < 0) return;
-    this.link.send({ type: "use", item: USABLE[n] });
+    if (n >= 0) this.#use(USABLE[n]);
+  }
+  #usable(id) { return this.me.items[id] > 0 && this.t >= HEAD_START; }
+  #use(id) {
+    if (this.#usable(id)) this.link.send({ type: "use", item: id }); else playSe("buzzer");
   }
 
   // ---- 描画 ----
@@ -382,7 +387,7 @@ export class Play {
     if (this.me.caught) {
       const id = this.#watched, o = this.others.get(id);
       if (o) {
-        focus = o; this.watching = this.roster.get(id).name;
+        focus = o;
         if (o.m !== map.id) map = Object.assign(Object.create(this.world.maps[o.m]), { events: this.world.maps[o.m].events.map(placed) });
       }
     }
@@ -400,6 +405,7 @@ export class Play {
     if (target && target.m === this.pos.m && !this.#flag(this.me.pointer.id, FLAG.hidden)) pointer = { x: this.pos.x, y: this.pos.y, angle: Math.atan2(target.y - this.pos.y, target.x - this.pos.x) };
     this.renderer.draw({ map, actors, focus, now, pointer, fade: this.flash });
     if (this.ui.atlasOpen) this.#drawAtlas(now);
+    this.shown = { map, focus };
   }
 
   /** 出すのは自分と仲間の居場所。相手は、スキャンされたマップと時刻だけ。観戦中は全員を見せる */
@@ -412,16 +418,20 @@ export class Play {
     this.atlas.draw([first, ...rest], now, scans);
   }
 
-  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、右上の残り時間、逃走者の人数、つかまえた記録。ほかの出来事もその並びに出し、時間で消す (ui.log) */
+  /** 四隅に出し続ける情報。出来事は右上に足していく (ui.log) */
   #hud() {
-    const { t } = this, set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-    const { limit } = this.settings, runners = [...this.states.values()].filter(({ flags }) => !(flags & (FLAG.caught | FLAG.chaser))).length;
-    set("status", `${limit && t >= HEAD_START ? `のこり ${clock(HEAD_START + limit - t)}　` : ""}逃走者 ${runners}人`);
-    set("countdown", t >= 0 && t < HEAD_START ? String(Math.ceil((HEAD_START - t) / 1000)) : "");
-    $("countdown").classList.toggle("waiting", this.me.role === "chaser"); // 待つ側には中央に出す
-    const frozen = t >= 0 && !this.over && !this.me.caught && t < this.me.frozenUntil;
-    $("frozen").hidden = !frozen;
-    if (frozen) set("frozen-left", String(Math.ceil((this.me.frozenUntil - t) / 1000)));
-    set("watching", this.me.caught && !this.over && this.watching ? `${this.watching}を見ています（決定で切り替え）` : "");
+    const { t, me } = this, { limit } = this.settings, { map, focus } = this.shown;
+    const wait = t >= 0 && t < HEAD_START ? String(Math.ceil((HEAD_START - t) / 1000)) : "", watching = me.caught, id = watching ? this.#watched : this.id, person = this.roster.get(id);
+    const [left, top] = cameraAt(map, focus), x = (focus.x + 1 - left) / VIEW.w, low = (focus.y + 1 - top) / VIEW.h > 0.8;
+    this.hud.draw({
+      timer: wait && me.role !== "chaser" ? { label: "追う側が動くまで", text: wait } : limit && t >= HEAD_START ? { label: "のこり", text: clock(HEAD_START + limit - t) } : null,
+      countdown: me.role === "chaser" ? wait : "", // 待つ側には中央に出す
+      place: map.name,
+      runners: [...this.states.values()].filter(({ flags }) => !(flags & (FLAG.caught | FLAG.chaser))).length,
+      frozen: t >= 0 && !this.over && !me.caught && t < me.frozenUntil ? Math.ceil((me.frozenUntil - t) / 1000) : 0,
+      who: person && { chara: person.chara, name: person.name, role: watching ? (this.#flag(id, FLAG.chaser) ? "chaser" : "runner") : me.role },
+      watching, skill: watching ? null : this.#skill, items: me.items,
+      under: !low ? "" : x < 0.36 ? "left" : x > 0.72 ? "right" : "",
+    });
   }
 }

@@ -8,6 +8,7 @@ import { Ui } from "./ui.js";
 import { Play } from "./play.js";
 import { Replay, openReplay } from "./replay.js";
 import { Input } from "./input.js";
+import { Hud } from "./hud.js";
 import { LEVELS, pursuitOf } from "./bot.js";
 import { MAX_PLAYERS, ROLE, SEAT } from "./rules.js";
 import { decode, loopback } from "./net.js";
@@ -43,7 +44,6 @@ const world = new World(data);
 const renderer = new Renderer($("screen"), world, tiles, chars), atlas = new Atlas($("atlas"), world, tiles), ui = new Ui();
 let link = null, room = null, you = null, lobby = null, play = null, replay = null, refreshing = false;
 
-const input = new Input((key) => play?.press(key));
 
 function portrait(chara) {
   const c = document.createElement("canvas");
@@ -51,6 +51,8 @@ function portrait(chara) {
   renderer.sprite(c.getContext("2d"), chara, 2, 1, 10, 24);
   return c;
 }
+const hud = new Hud(portrait);
+const input = new Input((key) => play?.press(key)); // 画面のボタンが揃ってから
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 
 // ---- 部屋とのやりとり。ホストも参加者も同じ ----
@@ -69,7 +71,7 @@ function receive(msg) {
     case "lobby": lobby = msg; if (!play && !refreshing) { show("lobby"); drawLobby(); } return;
     case "note": return ui.note(msg.text);
     case "start":
-      play = new Play({ world, renderer, atlas, ui, input, link, start: msg, quit: room && (() => room.toLobby()) });
+      play = new Play({ world, renderer, atlas, ui, hud, input, link, start: msg, quit: room && (() => room.toLobby()) });
       $("result").hidden = true;
       show("game");
       window.focus(); // 枠の外が選ばれていても、キーを受け取る
@@ -285,7 +287,7 @@ $("replay-file").onchange = async (e) => {
   const data = await openReplay(file);
   show("game");
   $("result").hidden = true;
-  replay = new Replay(data, { world, renderer, atlas, ui, input });
+  replay = new Replay(data, { world, renderer, atlas, ui, hud, input });
   replay.speed = Number($("replay-speed").value);
   Object.assign($("seek"), { min: replay.from, max: replay.until, value: replay.from });
   $("replay-bar").hidden = false;

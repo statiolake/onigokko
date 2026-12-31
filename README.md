@@ -19,7 +19,8 @@ WebRTCで対戦するブラウザゲーム。最大24人。CPUも追加できる
 | Z / Enter / Space | 決定、話す、段差を飛ぶ |
 | Esc / X | メニュー（全体マップ、アイテム、スキル）、もどる |
 | M | 全体マップ（仲間の居場所と、相手がスキャンされたマップ） |
-| I | アイテム |
+| 1〜4 | アイテムをすぐに使う（番号は画面の右下） |
+| I | アイテムの一覧と説明 |
 | H / V | スキル（逃げる側はハイディング、追う側はダッシュ） |
 
 タッチ画面では、画面のパッドとボタンで操作できる。
@@ -59,7 +60,7 @@ GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` �
 - `docs/js/replay.js`: リプレイの記録と再生
 - `docs/index.html`、`docs/js/shell.js`: 外側のページ。接続を持ち、`docs/game.html` を枠の中で動かす
 - `docs/js/net.js`、`room.js`: 接続と、ホストが持つ部屋
-- `docs/js/play.js`、`render.js`、`atlas.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
+- `docs/js/play.js`、`render.js`、`atlas.js`、`hud.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
 
 ## クレジット
 

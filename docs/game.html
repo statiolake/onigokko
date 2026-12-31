@@ -80,8 +80,14 @@
       <div id="frozen" hidden><p>動けない！ <span id="frozen-left"></span></p></div>
       <p id="countdown"></p>
       <p id="shout"></p>
-      <div id="events"><p id="status"></p><ul id="log" aria-live="polite"></ul></div>
-      <div id="corner"><p id="watching"></p></div>
+      <div id="where"><p id="timer" hidden><small id="timer-label"></small><b id="timer-text"></b></p><p id="place"></p></div>
+      <div id="events"><p><small>逃走者</small><b id="runners"></b></p><ul id="log" aria-live="polite"></ul></div>
+      <div id="self" hidden>
+        <div id="face"></div><p id="self-name"></p>
+        <p id="watching" hidden><kbd>Z</kbd>で切り替え</p>
+        <div id="skill"><kbd id="skill-key"></kbd><div id="skill-bar"><i id="skill-fill"></i><span id="skill-name"></span><span id="skill-left"></span></div></div>
+      </div>
+      <ul id="bag" aria-label="アイテム" hidden></ul>
       <div id="choice" class="window" hidden><p id="choice-title"></p><div id="choice-list"></div><p id="choice-detail"></p></div>
       <canvas id="atlas" aria-label="全体マップ" hidden></canvas>
       <div id="say" class="window" hidden><p id="say-text"></p></div>
@@ -121,7 +127,7 @@
     <dt>ハイディング（H・逃げる側）</dt><dd>30秒だけ体が薄くなり、スキャンに映らなくなります。目の前にいれば、相手にもうっすら見えます。少し遅くなり、終わってから20秒は使えません。</dd>
     <dt>ダッシュ（V・追う側）</dt><dd>15秒だけ速く走れます。終わってから20秒は使えません。</dd>
     <dt>スキャン</dt><dd>2分ごとに、全員のいるマップが記録されます。相手のいたマップは、全体マップ（M）に点線で出ます。</dd>
-    <dt>アイテム（I）</dt><dd>足止め、前回の位置へのワープ、ドローンなど。使うと減ります。</dd>
+    <dt>アイテム（1〜4）</dt><dd>右下の番号のキーで、すぐに使えます。Iで説明つきの一覧が出ます。足止め、前回の位置へのワープ、ドローンなど。使うと減ります。</dd>
   </dl>
   <button class="primary">閉じる</button>
 </form></dialog>

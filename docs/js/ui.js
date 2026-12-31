@@ -116,7 +116,7 @@ export class Ui {
     li.onanimationend = () => li.remove();
     while ($("notes").children.length > 4) $("notes").firstChild.remove();
   }
-  /** 右上に出来事を足す。parts は文字か { name, role }。つかまえた記録 (kind が "catch") は残り、ほかは時間で消える */
+  /** 右上に出来事を足す。parts は文字か { name, role }。つかまえた記録 (kind が "catch"、自分が関われば "catch mine") は残り、ほかは時間で消える */
   log(kind, ...parts) {
     const li = document.createElement("li");
     li.className = kind;
@@ -128,7 +128,6 @@ export class Ui {
     }
     $("log").append(li);
     li.onanimationend = () => li.remove();
-    if (kind === "place") $("log").querySelector(".place:not(:last-child)")?.remove(); // いまいる場所は 1 つだけ
     for (const [same, most] of [[".catch", CATCHES], [":not(.catch)", NEWS]]) [...$("log").querySelectorAll(`li${same}`)].slice(0, -most).forEach((old) => old.remove());
   }
   clearNotes() { $("notes").replaceChildren(); $("log").replaceChildren(); }

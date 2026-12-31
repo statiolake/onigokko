@@ -1,8 +1,10 @@
 // キーボードと画面のボタンを、同じ「向き」と「合図」にそろえる。
+import { USABLE } from "./rules.js";
 import { dirOf } from "./world.js";
 
 const ARROWS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 const SIGNALS = { KeyZ: "ok", Enter: "ok", Space: "ok", KeyX: "cancel", Escape: "cancel", KeyH: "skill", KeyV: "skill", KeyM: "map", KeyI: "items" };
+for (let n = 1; n <= USABLE.length; n++) SIGNALS[`Digit${n}`] = SIGNALS[`Numpad${n}`] = `item${n}`; // アイテムを、並び順の番号で直接使う
 
 export class Input {
   constructor(signal) {
