@@ -75,7 +75,7 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #shout { position: absolute; top: 28%; inset-inline: 0; text-align: center; font-size: calc(48 * var(--u)); }
 #hud small { font-size: calc(14 * var(--u)); margin-right: calc(6 * var(--u)); }
 #hud kbd { font: inherit; font-size: calc(12 * var(--u)); line-height: 1.3; min-width: 1.6em; text-align: center; background: var(--paper); color: #000; text-shadow: none; box-shadow: 0 0 0 var(--o) #000; padding: 0 calc(2 * var(--u)); margin-right: calc(6 * var(--u)); }
-#shout:not(:empty), #where > p, #events > p, #log li, #self, #bag { background: #20202099; }
+#shout:not(:empty), #self, #bag { background: #20202099; }
 #where, #events { position: absolute; top: 0; display: grid; }
 #where { left: 0; justify-items: start; }
 #events { right: 0; justify-items: end; }
