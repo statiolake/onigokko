@@ -122,6 +122,19 @@ test("逃げるCPUは袋小路では待たず、ワープが無いときに居�
   assert.ok(havens.size >= 4, `待つ場所が ${havens.size} 通りしかない`);
 });
 
+test("CPUは、仲間の居場所を画面か全体マップで知る。相手の居場所は全体マップでは分からない", () => {
+  const { g } = setup(["runner", "chaser", "chaser"]), [r, a, b] = g.players;
+  class Mind { think() {} }
+  a.cpu = "hard"; a.bot = new Bot(g, a, { chaser: Mind });
+  go(g, 0, 17, 60, 60); go(g, 2, 3, 50, 50);
+  run(g, 1_000);
+  assert.equal(a.bot.friends.size, 0);
+  a.bot.readMap();
+  assert.ok(a.bot.busy);
+  run(g, 3_000);
+  assert.deepEqual([a.bot.friends.get(b.id).m, a.bot.friends.has(r.id), a.bot.memory.get(r.id)?.m], [3, false, undefined]);
+});
+
 test("違うマップなら同じ座標でも捕まらない", () => {
   const { g, of } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50); go(g, 1, 2, 50, 50);
@@ -162,7 +175,7 @@ test("2分ごとのスキャンと、30秒たってからのスキャナワー�
   run(g, HEAD_START + SCAN_INTERVAL + 100);
   assert.equal(of("scan").length, 2);
   g.use(1, 26, 0); assert.match(of("say").at(-1).text, /十分たっていません/);
-  assert.equal(g.get(1).items[26], 8);
+  assert.equal(g.get(1).items[26], 1);
   go(g, 0, 19, 20, 40);
   run(g, g.t + 31_000);
   g.use(1, 26, 0);

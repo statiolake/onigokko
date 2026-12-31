@@ -304,7 +304,7 @@ export class Play {
   // ---- メニュー ----
   /** メニューに並ぶもの。signal は、メニューを開かずに直接呼ぶキーの合図 */
   get #commands() {
-    const map = { label: "全体マップ", key: "M", signal: "map", detail: "現在地と、マップのつながりを見る。", run: (g) => g.atlas() };
+    const map = { label: "全体マップ", key: "M", signal: "map", detail: this.watcher ? "全員の居場所と、マップのつながりを見る。" : "自分と仲間の居場所、マップのつながりを見る。", run: (g) => g.atlas() };
     const quit = this.quit ? [{ label: "試合をやめる", detail: "全員でロビーに戻る。", run: (g) => this.#quit(g) }] : [];
     if (this.me.caught) return [map, ...quit];
     const runner = this.me.role === "runner", skill = this.#skill;
@@ -391,11 +391,12 @@ export class Play {
     if (this.ui.atlasOpen) this.#drawAtlas(now);
   }
 
-  /** 出すのは現在地だけ。相手や仲間の居場所は、スキャナーなどで調べるもの。試合に出ていない人には全員を見せる */
+  /** 出すのは自分と仲間の居場所。相手の居場所は、スキャナーなどで調べるもの。試合に出ていない人には全員を見せる */
   #drawAtlas(now) {
     const mark = (id) => ({ ...this.others.get(id), name: this.roster.get(id).name, color: this.#flag(id, FLAG.chaser) ? "#ff9a86" : "#a8e6ff" });
     const eye = this.me.caught ? this.#watched : undefined, first = eye === undefined ? { ...this.pos, color: "#f2c14e" } : mark(eye);
-    const rest = this.watcher ? [...this.others.keys()].filter((id) => id !== eye && !this.#flag(id, FLAG.caught)).map(mark) : [];
+    const friend = (id) => this.watcher || this.#flag(id, FLAG.chaser) === (this.me.role === "chaser");
+    const rest = [...this.others.keys()].filter((id) => id !== eye && !this.#flag(id, FLAG.caught) && friend(id)).map(mark);
     this.atlas.draw([first, ...rest], now);
   }
 

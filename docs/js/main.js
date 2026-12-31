@@ -176,8 +176,9 @@ function drawLobby() {
     return row;
   }));
   $("count").textContent = `${members.length} / ${MAX_PLAYERS}`;
+  const people = new Set(members.filter((m) => !m.cpu && m.id !== you && m.chara !== null).map((m) => m.chara));
   $("charas").replaceChildren(...Array.from({ length: world.playable }, (_, i) => {
-    const owner = members.find((m) => m.chara === i), taken = owner && !owner.cpu && owner.id !== you;
+    const owner = members.find((m) => m.chara === i && m.id === you) ?? members.find((m) => m.chara === i && !m.cpu) ?? members.find((m) => m.chara === i), taken = people.has(i) && people.size < world.playable && owner.id !== you;
     const b = el("button", { type: "button", disabled: taken, ariaPressed: owner?.id === you, ariaLabel: `キャラクター${i + 1}${taken ? `（${owner.name}が使用中）` : ""}`, onclick: () => { playSe("enter"); link.send({ type: "pick", chara: i }); } }, portrait(i));
     if (owner) b.append(el("small", { textContent: owner.id === you ? "あなた" : owner.name }));
     return b;

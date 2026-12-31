@@ -102,3 +102,21 @@ test("試合はリプレイに残り、保存したファイルから読み戻�
   assert.ok(replay.plans.length > 1 && replay.log.length > 0);
   await assert.rejects(openReplay(new File(["x"], "x.gz")), /x\.gz はリプレイとして読めません/);
 });
+
+test("24人まで入れる。キャラクターは、全部を人が使うまで早い者勝ちで、そのあとは同じものを選べる", async () => {
+  const room = new Room(world, nav), people = [];
+  for (let i = 0; i < world.playable; i++) people.push(await joined(room, `P${i}`));
+  people.forEach((p, i) => p.link.send({ type: "pick", chara: i }));
+  await settle();
+  const late = await joined(room, "late");
+  late.link.send({ type: "pick", chara: 5 });
+  await settle();
+  assert.equal(late.last("lobby").members.at(-1).chara, 5);
+  while (room.members.length < 24) room.addCpu("hard");
+  assert.ok(room.members.every((m) => Number.isInteger(m.chara)));
+  assert.throws(() => room.addCpu("hard"), /24人まで/);
+  assert.equal((await joined(room, "over")).last("refused").text, "部屋がいっぱいです。");
+  room.start();
+  const at = room.game.players.map((p) => `${p.x},${p.y}`);
+  assert.equal(new Set(at).size, 24, "開始位置が重なっている");
+});

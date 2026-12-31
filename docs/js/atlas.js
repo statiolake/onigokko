@@ -83,7 +83,7 @@ export class Atlas {
     g.textAlign = "left";
     for (const { text, x, y } of GROUPS) this.#text(g, text, ORIGIN.x + x * SCALE, ORIGIN.y + y * SCALE, "#f2c14e");
     this.#text(g, "全体マップ", ORIGIN.x, 50, "#f2c14e", 36);
-    this.#text(g, "丸：現在地　　船：同じ番号どうしを行き来する", ORIGIN.x, 900, "#a9bac4", 24);
+    this.#text(g, "輪：現在地　　船：同じ番号どうしを行き来する", ORIGIN.x, 900, "#a9bac4", 24);
     return c;
   }
 

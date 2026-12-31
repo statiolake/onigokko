@@ -17,7 +17,7 @@ export class Game {
     const seen = { runner: 0, chaser: 0 };
     this.players = entries.map((e) => {
       const [m, x, y] = world.starts[e.role], n = seen[e.role]++;
-      const [sx, sy] = world.nearestStandable(m, x, y - n * 3);
+      const [sx, sy] = world.nearestStandable(m, x + (n % 4) * (e.role === "runner" ? -3 : 3), y - Math.floor(n / 4) * 3); // 4 人ずつ並ぶ
       return {
         ...e, m, x: sx, y: sy, d: 2, mv: 0, z: 0, epoch: 0, caught: false, caughtAt: null, catches: 0, scan: null,
         hideUntil: -READY, hideReady: 0, dashUntil: -READY, dashReady: 0, frozenUntil: 0, pointer: null, bot: null,
@@ -41,6 +41,7 @@ export class Game {
   dashing(p) { return this.t < p.dashUntil; }
   /** 動けない: 「よーい...」の間 (frozenUntil が 0)、追う側の待ち時間、アシドメール、捕まった後 */
   stuck(p) { return this.over || p.caught || this.t < p.frozenUntil || (p.role === "chaser" && this.t < HEAD_START); }
+  allies(p) { return this.players.filter((q) => q !== p && q.role === p.role && !q.caught); }
   opponents(p) { return this.players.filter((q) => q.role !== p.role && !q.caught); }
 
   tick(t) {

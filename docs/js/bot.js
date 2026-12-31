@@ -49,6 +49,7 @@ export class Bot {
     this.visible = []; // 画面に見えている相手 (近い順)。{ id, t, m, x, y, node, spot, mv, hidden, dashing, frozenUntil }
     this.memory = new Map(); // 相手 id -> 最後の手がかり。見えたときのもの、またはマップだけの { id, t, m }。作戦が印を書き足してよい
     this.scans = new Map(); // 相手 id -> スキャナーで読んだ記録 { t, m }。隠れていたら m は null
+    this.friends = new Map(); // 仲間の id -> 最後に知った居場所 { id, t, m, x, y, node, spot }。画面に見えたか、全体マップを開いたとき
     this.unread = false; // まだ読んでいないスキャンがある
     this.alarm = false; // 同じマップに、隠れていない相手がいる (BGM で分かる)
     this.veiled = -Infinity; // 相手がハイディング中だと最後に分かった時刻
@@ -138,6 +139,17 @@ export class Bot {
     this.unread = false;
     this.#operate(1 + pages * 2, pages, () => { for (const q of this.#game.opponents(this.#p)) if (q.scan) this.#readScan(q); }, () => { this.unread = true; });
     return true;
+  }
+
+  /** 全体マップを開き、仲間の居場所を見て閉じる */
+  readMap() {
+    if (this.#hands) return false;
+    this.#operate(2, 1, () => { for (const q of this.#game.allies(this.#p)) this.#meet(q); });
+    return true;
+  }
+  #meet(q) {
+    const { nav } = this, node = nav.nodeNear(q.m, q.x, q.y);
+    this.friends.set(q.id, { id: q.id, t: this.t, m: q.m, x: q.x, y: q.y, node, spot: nav.spotOf[node] });
   }
 
   #operate(keys, pages, act, quit = null) {
@@ -260,13 +272,16 @@ export class Bot {
       const last = before.length ? before.find((c) => c.id === q.id) : undefined;
       if (q.m === this.m && !game.hidden(q)) this.alarm = true;
       if (this.#notices(q, last !== undefined)) {
-        const node = nav.node(q.m, Math.round(q.x), Math.round(q.y)), clue = { id: q.id, t, m: q.m, x: q.x, y: q.y, node: nav.row[node] < 0 ? last?.node ?? nav.node(q.m, ...game.world.nearestStandable(q.m, Math.round(q.x), Math.round(q.y))) : node, mv: q.mv, hidden: game.hidden(q), dashing: game.dashing(q), frozenUntil: this.#frozen(q) };
+        const node = nav.nodeNear(q.m, q.x, q.y), clue = { id: q.id, t, m: q.m, x: q.x, y: q.y, node, mv: q.mv, hidden: game.hidden(q), dashing: game.dashing(q), frozenUntil: this.#frozen(q) };
         clue.spot = nav.spotOf[clue.node];
         if (clue.dashing) this.dashSeen.set(q.id, t);
         if (clue.hidden) this.veiled = t;
         this.visible.push(clue); memory.set(q.id, clue);
       } else if (last && q.m !== last.m) this.#vanished(last);
     }
+    const allies = game.allies(this.#p);
+    for (const id of this.friends.keys()) if (!allies.some((q) => q.id === id)) this.friends.delete(id);
+    for (const q of allies) if (this.sees(q)) this.#meet(q);
     if (this.visible.length > 1) this.visible.sort((a, b) => far(this, a) - far(this, b));
     for (const id of memory.keys()) if (!foes.some((q) => q.id === id)) memory.delete(id);
     if (this.alarm && !this.visible.length && ![...memory.values()].some((c) => c.m === this.m)) memory.set(foes[0].id, { id: foes[0].id, t, m: this.m }); // だれかは分からない

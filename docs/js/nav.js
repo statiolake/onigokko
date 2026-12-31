@@ -45,6 +45,12 @@ export class Nav {
 
   node(map, x, y) { return this.base[map] + y * this.world.maps[map].W + x; }
   place(node) { return { map: this.mapOf[node], x: this.xOf[node], y: this.yOf[node] }; }
+  /** 半端な座標から、いちばん近い立てる節 */
+  nodeNear(map, x, y) {
+    const node = this.node(map, Math.round(x), Math.round(y));
+    if (this.row[node] >= 0) return node;
+    return this.node(map, ...this.world.nearestStandable(map, Math.round(x), Math.round(y)));
+  }
   /** その場所を踏むと移る扉。なければ undefined */
   doorAt(node) { return this.isDoor[node] ? this.links.get(node)[0] : undefined; }
 

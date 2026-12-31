@@ -15,7 +15,7 @@ export class Room {
   }
 
   connect(link) {
-    if (this.members.length >= MAX_PLAYERS) { link.send({ type: "refused", text: "部屋がいっぱいです。" }); return; }
+    if (this.members.length >= MAX_PLAYERS) { link.onmessage = () => {}; link.send({ type: "refused", text: "部屋がいっぱいです。" }); return; } // 断った人が、入れたつもりで送ってくる参加の連絡は捨てる
     const member = { id: this.nextId++, name: "", chara: null, role: this.#fewerRole(), cpu: null, link, seq: 0 };
     link.onmessage = (msg) => this.#receive(member, msg);
     link.onclose = () => this.#leave(member);
@@ -100,23 +100,25 @@ export class Room {
     }
   }
 
-  /** キャラは早い者勝ち。CPU が使っていたら CPU が譲る */
+  /** キャラは早い者勝ち。CPU が使っていたら CPU が譲る。全部のキャラを人が使っていれば、同じものを選べる */
   #pick(member, chara) {
     if (this.game) return;
     if (!Number.isInteger(chara) || chara < 0 || chara >= this.world.playable) throw new Error(`知らないキャラクター ${chara}`);
-    const owner = this.members.find((m) => m.chara === chara && m !== member);
-    if (owner && !owner.cpu) {
-      member.link.send({ type: "note", text: `そのキャラクターは${owner.name}さんが先に決めました。` });
+    const others = this.members.filter((m) => m !== member), people = new Set(others.filter((m) => !m.cpu && m.chara !== null).map((m) => m.chara));
+    if (people.has(chara) && people.size < this.world.playable) {
+      member.link.send({ type: "note", text: `そのキャラクターは${others.find((m) => !m.cpu && m.chara === chara).name}さんが先に決めました。` });
     } else {
       member.chara = chara;
-      if (owner) owner.chara = this.#freeChara();
+      for (const m of others) if (m.cpu && m.chara === chara) m.chara = this.#freeChara();
     }
     this.publish();
   }
 
+  /** CPU のキャラ。空きがなければ、使っている人がいちばん少ないもの */
   #freeChara() {
-    const used = new Set(this.members.map((m) => m.chara));
-    const free = Array.from({ length: this.world.playable }, (_, i) => i).filter((i) => !used.has(i));
+    const count = Array(this.world.playable).fill(0);
+    for (const m of this.members) if (m.chara !== null) count[m.chara]++;
+    const least = Math.min(...count), free = [...count.keys()].filter((i) => count[i] === least);
     return free[Math.floor(this.random() * free.length)];
   }
   #fewerRole() {
