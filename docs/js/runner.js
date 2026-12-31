@@ -8,6 +8,7 @@ import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
 const TRAVEL = 90; // これより遠くへは一度に移らない。遠さもここまでしか数えない
 const TRAFFIC_COST = 60; // 追う側がよく通る所
 const TRAP_COST = 20; // 見つかる前にマップの外へ出られない所
+const LEAVE = 4; // 追われているとき、追う側のいないマップへ出ることの良さ (秒)
 const JUMP = 30; // 動ける相手がこれより近くに見えたら、ワープで逃げる (半マス)
 const LOTTERY = 14; // 読まれないよう、行き先はくじで決める。いちばん良い所よりこれだけ劣るごとに、当たりが e 分の 1 になる
 const DOORSTEP_COST = 60; // 出てきた相手に、気付く間もなく触られる所
@@ -30,6 +31,7 @@ export class Runner {
     this.safe = false; // 追う側が来ても、ワープで逃げられる
     this.fled = null; // 逃げ込もうとしているマス
     this.known = bot.exposed; // もう応じた「居場所を知られた」時刻
+    this.thaws = new Map(); // 追う側の id -> 足止めが解ける時刻。見えなくなっても覚えておく
     this.doorstep = doorstepOf(bot.nav);
     const n = bot.nav.spots.length;
     this.own = new Uint16Array(n); this.threat = new Uint16Array(n); this.one = new Uint16Array(n);
@@ -38,6 +40,7 @@ export class Runner {
 
   think() {
     const { bot } = this;
+    for (const q of bot.visible) this.thaws.set(q.id, q.frozenUntil);
     if (bot.running && this.#items()) return;
     if (!bot.stuck) this.#run();
   }
@@ -48,7 +51,7 @@ export class Runner {
     if (!level.sharp) return gap < 14 && bot.use(ITEM.acid, enemy.id);
     const calm = this.#calm();
     // 読まないとワープで逃げられないので、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
-    if (bot.unread && !enemy && this.#recent(8_000).every((c) => !(t < c.frozenUntil))) return bot.readScans();
+    if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readScans();
     const { ready, coming } = this.#refuges();
     this.safe = ready !== null && !bot.unread && bot.items[ITEM.warp] > 0;
     if (this.safe && bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < JUMP) && bot.use(ITEM.warp, ready)) return true;
@@ -96,7 +99,7 @@ export class Runner {
     const { visible } = bot, { own, threat } = this;
     const haste = visible.some((q) => q.dashing) ? DASH_GAIN : 1, dash = visible.some((q) => bot.canDash(q));
     // 相手が全員止まっているあいだは、見えなくなっても、そのぶん先に動ける
-    const frozen = threats.reduce((a, c) => Math.min(a, Math.max(0, (c.frozenUntil ?? 0) - t)), Infinity) / 1000;
+    const frozen = threats.reduce((a, c) => Math.min(a, Math.max(0, this.#thaw(c) - t)), Infinity) / 1000;
     nav.distances(node, own);
     this.#threats(threats, seconds(frozen) * haste);
     const age = (t - threats.reduce((a, c) => Math.max(a, c.t), 0)) / 1000;
@@ -105,7 +108,7 @@ export class Runner {
     const pace = bot.hidden ? SPEED.hide / SPEED.normal : 1, count = this.#race(0.95 * pace / haste, seconds(FLEE));
 
     // 先回りされずに着ける場所ごとに、着いたときに相手がいる所を見積もり、そこから両者が最善を尽くして何秒もつかを比べる
-    const rest = (s) => (Math.min(threat[s], seconds(40)) / haste - own[s] * 0.4) / PER_SECOND, most = HORIZON * TURN * 2;
+    const rest = (s) => (threats.some((c) => c.m === nav.spots[s].m) ? 0 : LEAVE) + (Math.min(threat[s], seconds(40)) / haste - own[s] * 0.4) / PER_SECOND, most = HORIZON * TURN * 2;
     const score = (s) => {
       const walked = own[s] / pace * haste; // 着くまでに相手が進む距離 (遅れを含む)
       let c = s;
@@ -194,6 +197,8 @@ export class Runner {
     if (bot.t < bot.hideReady || (wait > bot.level.think * 2 && wait < HIDE.time + HIDE.cool)) return;
     bot.skill();
   }
+
+  #thaw({ id }) { return this.thaws.get(id) ?? -Infinity; }
 
   /** 相手の位置まで分かっている、ms 以内の手がかり */
   #recent(ms) { return [...this.bot.memory.values()].filter((c) => c.node !== undefined && !c.warped && this.bot.t - c.t < ms); }

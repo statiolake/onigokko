@@ -7,6 +7,8 @@ import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
 const PLACES = 300; // 相手の居場所の見当を、いくつの「もしも」で持つか
 const TRAVEL = 90; // 相手が一度に移る遠さの見込み (秒)
 const PATIENCE = 25; // 見つかるのがこれだけ遅れると、価値が e 分の 1 になる (秒)
+const GLANCE = 20_000; // 全体マップを見る間隔
+const SHARE = 0.4; // 仲間のほうが早く着く所へ、自分も行くことの価値
 const SHY = 0.25; // 隠れている見込みがこれより低いときに、ドローンを飛ばす
 const REST = 0.5; // 向かった先にいなかったときの、続きの探しやすさを見込む割合
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
@@ -209,7 +211,7 @@ export class Chaser {
     this.bot = bot;
     this.goal = null; // 探しに向かっている区画
     this.planAt = -Infinity;
-    this.mind = bot.mind ??= { hunches: new Map(), exposed: bot.exposed, exposure: null, droneAt: -Infinity }; // 強制移動しても忘れないこと
+    this.mind = bot.mind ??= { hunches: new Map(), exposed: bot.exposed, exposure: null, droneAt: -Infinity, mapAt: -Infinity }; // 強制移動しても忘れないこと
     this.mass = new Float64Array(bot.nav.areas.length);
     this.near = new Uint16Array(bot.nav.areas.length);
   }
@@ -219,7 +221,16 @@ export class Chaser {
     this.#recall();
     if (bot.unread && !bot.visible.length && bot.running) return bot.readScans();
     if (bot.running && this.#items()) return;
+    if (this.#glance()) return;
     if (!bot.stuck) this.#chase();
+  }
+
+  /** ときどき全体マップを開き、仲間の居場所を見る */
+  #glance() {
+    const { bot, mind } = this;
+    if (!bot.level.sharp || !bot.running || bot.visible.length || bot.alarm || bot.t < mind.mapAt + GLANCE || (mind.mapAt > 0 && !bot.friends.size)) return false;
+    mind.mapAt = bot.t;
+    return bot.readMap();
   }
 
   #recall() {
@@ -237,16 +248,21 @@ export class Chaser {
       const gap = far(bot, prey);
       return gap > 8 && gap < (level.sharp ? 55 : 40) && bot.use(ITEM.acid, prey.id);
     }
-    const clue = bot.latest, id = clue?.id ?? bot.opponents[0], scan = bot.scans.get(id);
-    const age = scan ? t - scan.t : Infinity, stale = clue ? t - clue.t : Infinity;
+    const about = bot.opponents.map((id) => {
+      const scan = bot.scans.get(id), clue = bot.memory.get(id);
+      return { id, scan, age: scan ? t - scan.t : Infinity, stale: clue ? t - clue.t : Infinity };
+    });
+    const pick = (list) => list[Math.floor(bot.random() * list.length)]?.id;
     // 30 秒たった位置へ飛ぶほうが、歩くより早いとき
-    if (scan && scan.m !== null && age > WARP_MIN_AGE + 1_000 && stale >= age - 3_000 && scan.m !== bot.m && this.#to(scan.m) > seconds(8)) return bot.use(ITEM.warp, id);
-    if (!level.sharp) return stale > 12_000 && bot.use(ITEM.drone, id);
-    if (bot.alarm) return stale > 2_500 && !bot.pointing && bot.use(ITEM.pointer, id);
+    const old = about.filter(({ scan, age, stale }) => scan && scan.m !== null && age > WARP_MIN_AGE + 1_000 && stale >= age - 3_000 && scan.m !== bot.m && this.#to(scan.m) > seconds(8));
+    if (old.length) return bot.use(ITEM.warp, old.reduce((a, b) => (b.age < a.age ? b : a)).id);
+    if (!level.sharp) return about.every((a) => a.stale > 12_000) && bot.use(ITEM.drone, pick(about));
+    if (bot.alarm) return bot.latest !== undefined && t - bot.latest.t > 2_500 && !bot.pointing && bot.use(ITEM.pointer, bot.latest.id);
     // 残りのドローンを、残り時間に割り振る
     const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * 0.3;
-    const worth = stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0) && t - mind.droneAt > pace && bot.nextScan - t > 8_000;
-    if (!worth || !bot.use(ITEM.drone, id)) return false;
+    if (t - mind.droneAt < pace || bot.nextScan - t < 8_000) return false;
+    const id = pick(about.filter(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0)));
+    if (id === undefined || !bot.use(ITEM.drone, id)) return false;
     mind.droneAt = t;
     return true;
   }
@@ -308,6 +324,7 @@ export class Chaser {
       if (!mass[a]) found.push(a);
       mass[a]++; byMap[areas[a].m]++;
     }
+    const mates = [...bot.friends.values()].filter((f) => t - f.t < GLANCE * 2).map((f) => dist[nav.spots[f.spot].area]).filter((d) => d !== undefined);
     const inside = found.filter((a) => areas[a].m === m);
     const value = (g) => {
       const at = areas[g].m, w = after[g];
@@ -315,7 +332,7 @@ export class Chaser {
       if (at !== m) sum = byMap[at]; // 別のマップは、入れば BGM でいるかどうかが分かる
       else for (const a of inside) if (inView(areas[a], areas[g], bot.level.sight)) sum += mass[a];
       for (let k = 0; k < byMap.length; k++) if (k !== at) sum += REST * byMap[k] * w[k];
-      return sum * late(near[g]);
+      return sum * late(near[g]) * (mates.some((d) => d[g] < near[g]) ? SHARE : 1);
     };
     let goal = keep, best = keep === null ? 0 : value(keep) * 1.3;
     for (const g of found) {
