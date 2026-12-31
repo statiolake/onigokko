@@ -51,7 +51,7 @@ GitHub Pagesでは、Settings → Pages で配信元をブランチの `/docs` �
 
 - `docs/js/world.js`、`places.js`: 地形の判定と、扉・船・住人
 - `docs/js/game.js`、`rules.js`: 試合の審判とルールの数値
-- `docs/js/ai.js`、`nav.js`: CPUと経路探索
+- `docs/js/ai.js`、`nav.js`、`pursuit.js`: CPU、経路探索、追いかけっこの先読み
 - `docs/js/net.js`、`room.js`: 接続と、ホストが持つ部屋
 - `docs/js/play.js`、`render.js`、`atlas.js`、`ui.js`、`input.js`、`audio.js`、`main.js`: 画面と操作
 

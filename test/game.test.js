@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { World } from "../docs/js/world.js";
 import { Nav } from "../docs/js/nav.js";
 import { Game } from "../docs/js/game.js";
+import { Bot } from "../docs/js/ai.js";
+import { Pursuit } from "../docs/js/pursuit.js";
 import { HEAD_START, READY, SCAN_INTERVAL } from "../docs/js/rules.js";
 
 const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
@@ -68,6 +70,52 @@ test("追うCPUは、目の前で薄くなった相手を見失わない。遠�
   };
   assert.equal(chase(false), true);
   assert.equal(chase(true), false);
+});
+
+/** 片方だけ CPU にした 1 対 1 */
+const against = (cpu, seed) => {
+  const { g } = setup(["runner", "chaser"], { seed });
+  const p = g.get(cpu === "runner" ? 0 : 1);
+  p.cpu = "hard";
+  p.bot = new Bot(g, p);
+  return { g, r: g.get(0), c: g.get(1) };
+};
+
+test("逃げるCPUは、アシドメールで相手を止めているあいだに立ち止まらない", () => {
+  let used = 0;
+  for (const seed of [3, 7, 9]) {
+    const { g } = setup(["runner", "chaser"], { cpu: "hard", limit: 600_000, seed: seed * 7919 }), [r, c] = g.players;
+    while (!g.over && r.items[25]) g.tick(g.t + 33);
+    if (g.over) continue; // 使わずに終わった試合
+    used++;
+    let still = 0;
+    for (const until = c.frozenUntil; g.t < until && !g.over;) { g.tick(g.t + 33); if (!r.mv && r.bot.step?.kind !== "ride") still += 33; }
+    assert.ok(still < 1_000, `シード ${seed}: 5 秒のうち ${still}ms 立ち止まった`);
+  }
+  assert.ok(used > 0, "どの試合でも使わなかった");
+});
+
+test("逃げるCPUは袋小路では待たず、居場所を知られたら別のマップへ移る", () => {
+  const pursuit = new Pursuit(nav), havens = new Set();
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const { g, r } = against("runner", seed);
+    go(g, 1, 17, ...world.nearestStandable(17, 60, 60)); // 追う側は、出発点から離れた北の集落で待っている
+    r.bot.memory.clear();
+    const settle = () => { run(g, g.t + 1_000); while (r.bot.step || r.bot.path.length) g.tick(g.t + 33); }; // 船に乗っている間も待つ
+    run(g, 0);
+    settle();
+    const trap = pursuit.trap[pursuit.cell[nav.node(r.m, r.x, r.y)]];
+    assert.ok(trap < 0.5, `シード ${seed}: マップ ${r.m} の ${r.x},${r.y} は ${trap.toFixed(2)} の割合で出られない`);
+    havens.add(`${r.m},${r.x},${r.y}`);
+    run(g, Math.max(g.t, HEAD_START + 40_000));
+    r.hideUntil = 0;
+    const from = r.m;
+    g.use(1, 28, 0);
+    assert.equal(r.scan.m, from);
+    settle();
+    assert.notEqual(r.m, from);
+  }
+  assert.ok(havens.size >= 4, `待つ場所が ${havens.size} 通りしかない`);
 });
 
 test("違うマップなら同じ座標でも捕まらない", () => {

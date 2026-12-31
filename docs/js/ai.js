@@ -1,7 +1,8 @@
 // CPU。人が画面と音で知れることだけを頼りに動き、壁や出口も人と同じ規則で通る。
 // 知れること: 画面に映る相手、出口に入るところ、スキャン結果 (マップ名まで)、同じマップに相手がいると変わる BGM、使ったアイテムの答え。
-import { HEAD_START, HIDE, SPEED, WARP_MIN_AGE } from "./rules.js";
+import { DASH, HEAD_START, HIDE, SPEED, WARP_MIN_AGE } from "./rules.js";
 import { PER_SECOND } from "./nav.js";
+import { HORIZON, Pursuit, TURN } from "./pursuit.js";
 import { dirOf } from "./world.js";
 
 /** think: 考え直す間隔。notice: ハイディングで薄くなった相手に気付ける近さ (半マス)。items: アイテムを使う間隔 (0 は使わない)。sharp: 手持ちの全部を惜しまず使う */
@@ -17,13 +18,18 @@ const LEAVE_SIGHT = 2; // 見えていた相手が、次に見るまでに出口
 const JUMP_HEIGHT = 2;
 const FRESH = 60_000; // 一度見た区画を、もう一度見る価値が戻るまで
 const UNKNOWN = 120; // これより遠い所は、距離を測らずひとまとめにする (秒)
+// 待つ場所の選び方。どれも、相手からの遠さ何秒ぶんに数えるか
+const TRAVEL = 90; // これより遠くへは一度に移らない。遠さもここまでしか数えない
+const TRAFFIC_COST = 60; // 追う側がよく通る所
+const TRAP_COST = 60; // 見つかる前にマップの外へ出られない所
+const VARIETY = 40; // いちばん良い所からこの差までは同じくらい良いとみなし、読まれないよう無作為に選ぶ
 const DASH_GAIN = SPEED.dash / SPEED.normal;
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const seconds = (n) => n * PER_SECOND;
 
 const scratch = new WeakMap(); // Nav ごとに使い回す作業用の配列
 const arrays = (nav) => {
-  if (!scratch.has(nav)) scratch.set(nav, { threat: new Int32Array(nav.size), own: new Int32Array(nav.size), parent: new Int32Array(nav.size) });
+  if (!scratch.has(nav)) scratch.set(nav, { threat: new Int32Array(nav.size), own: new Int32Array(nav.size), parent: new Int32Array(nav.size), trail: new Int32Array(nav.size), pursuit: new Pursuit(nav) });
   return scratch.get(nav);
 };
 
@@ -33,8 +39,10 @@ export class Bot {
     this.p = player;
     this.level = LEVELS[player.cpu];
     if (!this.level) throw new Error(`知らない CPU の強さ ${player.cpu}`);
+    arrays(game.nav); // 追いかけっこの表は、試合の時計が進む前に作っておく
     this.nextItem = this.level.sharp ? HEAD_START : this.level.items;
     this.memory = new Map(); // 相手 id -> 手がかり { t, m, x, y, hidden, checked }。マップしか分からなければ x がない
+    this.dashSeen = new Map(); // 相手 id -> ダッシュしているのを最後に見た時刻
     this.veiled = -Infinity; // 相手がハイディング中だと最後に分かった時刻
     this.droneAt = -Infinity;
     this.visible = [];
@@ -49,7 +57,7 @@ export class Bot {
     this.goal = null; // 向かっている場所。探すときは区画の番号、逃げるときは道の節
     this.step = null;
     this.thinkAt = this.game.t + this.game.random() * this.level.think;
-    this.restUntil = 0;
+    this.settled = false; // 待つ場所を選んだ
   }
 
   tick(dt) {
@@ -127,6 +135,7 @@ export class Bot {
       const last = this.memory.get(q.id);
       if (this.#notices(q, before.has(q))) {
         this.visible.push(q);
+        if (game.dashing(q)) this.dashSeen.set(q.id, game.t);
         this.#learn(q, { m: q.m, x: q.x, y: q.y, hidden: game.hidden(q) });
       } else if (before.has(q) && q.m !== last.m) this.#sawLeave(q, last);
       else if (q.scan && q.scan.t > (last?.t ?? -Infinity) && q.scan !== this.read?.get(q.id)) {
@@ -239,7 +248,7 @@ export class Bot {
   #chase() {
     const { game, p, level } = this, prey = this.visible[0];
     if (prey) {
-      const path = game.nav.path(this.#node, this.#nodeOf(prey), seconds(40));
+      const path = this.#cutOff(prey) ?? game.nav.path(this.#node, this.#nodeOf(prey), seconds(40));
       if (path) {
         this.#follow(path);
         if (path.length > 6 && path.length < 120) this.#dash();
@@ -254,6 +263,24 @@ export class Bot {
     this.#follow(path);
     this.goal = -1;
     if (level.sharp && path.length > 20) this.#dash();
+  }
+
+  /** 相手がどう逃げても早く捕まる場所へ、先回りする道。まっすぐ追うのと変わらなければ null */
+  #cutOff(prey) {
+    const { game, p } = this, { nav } = game, { own, parent, pursuit } = arrays(nav), target = this.#nodeOf(prey);
+    const dash = game.dashing(p) || game.t >= p.dashReady, turn = seconds(TURN) * (dash ? DASH_GAIN : 1);
+    const now = pursuit.turns(target, this.#node, dash);
+    if (now >= HORIZON) return null;
+    parent.fill(-1);
+    nav.search([this.#node], { limit: turn * 2, dist: own, parent });
+    let best = now, goal = null;
+    for (let i = 0; i < pursuit.places; i++) {
+      const { node } = pursuit.at[i];
+      if (own[node] < turn || nav.doorAt(node)) continue;
+      const total = own[node] / turn + pursuit.turns(target, node, dash);
+      if (total < best) { best = total; goal = node; }
+    }
+    return goal === null ? null : this.#trace(parent, goal);
   }
 
   /** 手がかりの場所への道。マップしか分からないなら、そのマップのいちばん近い区画へ */
@@ -315,49 +342,94 @@ export class Bot {
   #run() {
     const { game, p, level } = this;
     if (level.sharp && game.nextScan - game.t < level.think * 2) this.#hide(); // スキャンに映らない
-    const exposed = level.sharp && p.scan && !p.scan.hidden && p.scan !== this.exposed; // 居場所を知られたら、すぐ移る
-    if (exposed) { this.exposed = p.scan; this.restUntil = 0; this.path = []; }
+    const exposed = p.scan && !p.scan.hidden && p.scan !== this.exposed; // 居場所を知られたら、すぐ移る
+    if (exposed) { this.exposed = p.scan; this.path = []; }
 
-    const threats = [...this.memory.values()].filter((c) => c.x !== undefined && game.t - c.t < 8_000);
+    const threats = this.#known(8_000);
     if (!threats.length) {
-      if (this.alarm && !this.fleeing) { this.fleeing = true; return this.#retreat(p.m); }
-      if (!this.alarm) this.fleeing = false;
-      this.goal = null;
-      if (this.path.length || game.t < this.restUntil) return;
-      this.restUntil = game.t + 4_000 + game.random() * 10_000;
-      return this.#retreat(exposed ? p.m : null);
+      this.fled = undefined;
+      if (this.path.length || (this.settled && !exposed)) return; // 居場所を知られるか、相手が来るまで動かない
+      this.settled = this.#retreat(exposed ? p.m : null);
+      return;
     }
-    if (game.running && !this.visible.length) this.#hide(); // 見られている間は薄くなっても追われ、足も遅くなる。視界を切ってから隠れる
-
-    const { nav } = game, { threat, own, parent } = arrays(nav), unseen = seconds(30), keep = this.fled ?? null;
-    const haste = this.visible.some((q) => game.dashing(q)) ? DASH_GAIN : 1;
-    nav.search(threats.map((c) => this.#nodeOf(c)), { limit: unseen, dist: threat });
+    const { nav } = game, { threat, own, parent, trail, pursuit } = arrays(nav), unseen = seconds(30);
+    const haste = this.visible.some((q) => game.dashing(q)) ? DASH_GAIN : 1, dash = this.visible.some((q) => this.#canDash(q));
+    // 相手が全員止まっているあいだは、そのぶん先に動ける
+    const frozen = this.visible.length ? Math.max(0, Math.min(...this.visible.map((q) => q.frozenUntil - game.t))) / 1000 : 0;
+    const delay = Math.round(seconds(frozen) * haste);
+    trail.fill(-1);
+    nav.search(threats.map((c) => this.#nodeOf(c)), { limit: unseen, dist: threat, parent: trail, delay });
+    const here = this.#node, age = game.t - Math.max(...threats.map((c) => c.t));
+    // 薄くなっても近ければ見え、足は遅くなる。視界を切り、相手が来るまでに気付かれない所まで離れられるときだけ隠れる
+    if (!this.visible.length && (threat[here] < 0 || threat[here] / haste - seconds(age / 1000) > 0)) this.#hide();
+    const pace = game.hidden(p) ? SPEED.hide / SPEED.normal : 1;
     parent.fill(-1);
-    nav.search([this.#node], { limit: seconds(14), dist: own, parent, rival: threat, edge: 0.95 / haste });
-    // 先回りされずに着ける場所のうち、着いたときの余裕がいちばん大きい所へ
-    const score = (i) => (own[i] < 0 ? -Infinity : (threat[i] < 0 ? unseen : threat[i]) / haste - own[i] * 0.4);
-    let goal = this.#node;
-    for (let i = 0; i < nav.size; i++) if (own[i] >= 0 && score(i) > score(goal) && !nav.doorAt(i)) goal = i;
-    // 似たような行き先のあいだで迷って立ち往生しないよう、はっきり良くなるまで変えない
-    if (keep !== null && score(goal) - score(keep) < seconds(3)) goal = keep;
+    nav.search([here], { limit: seconds(14), dist: own, parent, rival: threat, edge: 0.95 * pace / haste });
+
+    // 先回りされずに着ける場所ごとに、着いたときに相手がいる所を見積もり、そこから両者が最善を尽くして何秒もつかを比べる
+    const score = (node) => {
+      if (threat[node] < 0) return HORIZON * TURN * 2 + 30 - own[node] / PER_SECOND * 0.4;
+      const walked = own[node] / pace * haste; // 着くまでに相手が進む距離 (遅れを含む)
+      let c = node;
+      while (trail[c] >= 0 && threat[c] > walked) c = trail[c];
+      const lasts = Math.min(HORIZON, own[node] / seconds(TURN) + pursuit.turns(node, c, dash));
+      return lasts * TURN * 2 + (threat[node] / haste - own[node] * 0.4) / PER_SECOND;
+    };
+    let goal = null, best = -Infinity;
+    for (let i = 0; i < pursuit.places; i++) {
+      const { node } = pursuit.at[i];
+      if (own[node] <= 0 || nav.doorAt(node)) continue;
+      const v = score(node);
+      if (v > best) { best = v; goal = node; }
+    }
+    // 似たような行き先のあいだで迷わないよう、はっきり良くなるまで変えない。着いた所には留まらない
+    if (this.fled !== undefined && own[this.fled] > 0 && best - score(this.fled) < 1) goal = this.fled;
+    if (goal === null) return this.#cornered(threats);
     this.fled = goal;
     this.#follow(this.#trace(parent, goal));
   }
 
-  #hide() { if (this.game.running && this.game.t >= this.p.hideReady) this.game.skill(this.p.id); }
-
-  /** 追われていないうちに、相手から遠い区画へ移る。leave: 離れたいマップ */
-  #retreat(leave = null) {
-    const { game } = this, { nav } = game, { own, parent } = arrays(nav), clues = [...this.memory.values()].map((c) => this.#spread(c));
+  /** どこへ行っても先回りされるときは、いちばん長くもつ隣へ動く */
+  #cornered(threats) {
+    const { nav } = this.game, { own, threat, parent } = arrays(nav), here = this.#node;
     parent.fill(-1);
-    nav.search([this.#node], { limit: seconds(25), dist: own, parent });
-    let best = -Infinity, goal = null;
-    nav.areas.forEach((a, i) => {
-      if (own[a.node] < seconds(4)) return;
-      const score = Math.min(seconds(60), ...clues.map((d) => d[i])) + game.random() * seconds(25) - (a.m === leave ? seconds(60) : 0);
-      if (score > best) { best = score; goal = a.node; }
-    });
-    if (goal !== null) this.#follow(this.#trace(parent, goal));
+    nav.search([here], { limit: seconds(1), dist: own, parent });
+    let goal = here;
+    for (let i = 0; i < nav.size; i++) if (own[i] > 0 && threat[i] - own[i] > threat[goal] - Math.max(0, own[goal]) && !nav.doorAt(i)) goal = i;
+    this.#follow(this.#trace(parent, goal));
+  }
+
+  /** 相手がいまからダッシュできるか。使い終わるのを見ていれば、冷めるまでは来ない */
+  #canDash(q) {
+    const { game } = this, seen = this.dashSeen.get(q.id) ?? -Infinity;
+    return game.dashing(q) || game.t - seen > DASH.cool;
+  }
+
+  /** 次のスキャンまでに使い直せないなら、スキャンのために取っておく、隠れない */
+  #hide() {
+    const { game, p } = this, wait = game.nextScan - game.t;
+    if (!game.running || game.t < p.hideReady || (wait > HIDE.time && wait < HIDE.time + HIDE.cool)) return;
+    game.skill(p.id);
+  }
+
+  /** 相手の位置まで分かっている、ms 以内の手がかり */
+  #known(ms) { return [...this.memory.values()].filter((c) => c.x !== undefined && this.game.t - c.t < ms); }
+
+  /** 追われていないうちに、相手から遠く、見つかっても別のマップへ逃げられる場所へ移る。相手に先回りされる道は通らない。leave: 離れたいマップ。行ける場所があったかを返す */
+  #retreat(leave = null) {
+    const { game } = this, { nav } = game, { threat, own, parent, pursuit } = arrays(nav), clues = [...this.memory.values()].map((c) => this.#spread(c));
+    parent.fill(-1);
+    nav.search(this.#known(60_000).map((c) => this.#nodeOf(c)), { limit: seconds(40), dist: threat, delay: Math.round(seconds(Math.max(0, HEAD_START - game.t) / 1000)) });
+    nav.search([this.#node], { limit: seconds(TRAVEL), dist: own, parent, rival: threat, edge: 0.95 });
+    const areas = nav.areas.map((a, i) => Math.min(seconds(TRAVEL), ...clues.map((d) => d[i])));
+    const outside = leave !== null && pursuit.at.some(({ m, node }) => m !== leave && own[node] >= 0); // 離れたいマップから出られるなら、必ず出る
+    const spots = pursuit.at.flatMap(({ m, node, area }, i) => (area < 0 || (outside && m === leave) || own[node] < seconds(4) || nav.doorAt(node) ? []
+      : [{ node, area, score: areas[area] - seconds(TRAFFIC_COST) * Math.min(1, pursuit.risk[i] * 10) - seconds(TRAP_COST) * pursuit.trap[i] }]));
+    if (!spots.length) return false;
+    const best = spots.reduce((s, a) => Math.max(s, a.score), -Infinity), pick = (list) => list[Math.floor(game.random() * list.length)];
+    const good = spots.filter((a) => a.score >= best - seconds(VARIETY)), area = pick([...new Set(good.map((a) => a.area))]); // 広い区画に偏らないよう、先に区画を選ぶ
+    this.#follow(this.#trace(parent, pick(good.filter((a) => a.area === area)).node));
+    return true;
   }
 
   #useItem(item, target) {

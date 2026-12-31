@@ -7,7 +7,8 @@ const ORTHO = 5, DIAG = 7;
 export const PER_SECOND = SPEED.normal * ORTHO;
 const costOf = (ms) => Math.round(ms / 1000 * PER_SECOND);
 const STEPS = Object.values(DIRS);
-const RING = 1024;
+const RING = 2048;
+const keyOf = (m, x, y) => Math.floor(y / AREA.h) * m.W + Math.floor(x / AREA.w);
 const AREA = { w: 24, h: 18 }; // 探すときのひと区画 (半マス)。1 画面に数区画が入る
 
 export class Nav {
@@ -39,12 +40,15 @@ export class Nav {
     for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) {
       const node = this.node(m.id, x, y);
       if (!this.steps[node] || this.doorAt(node)) continue;
-      const key = Math.floor(y / AREA.h) * m.W + Math.floor(x / AREA.w);
+      const key = keyOf(m, x, y);
       const off = Math.hypot(x % AREA.w - AREA.w / 2, y % AREA.h - AREA.h / 2);
-      if (!(best.get(key)?.off <= off)) best.set(key, { m: m.id, x, y, node, off });
+      if (!(best.get(key)?.off <= off)) best.set(key, { m: m.id, x, y, node, off, key });
     }
     return [...best.values()];
   }
+
+  /** その場所を含む区画の番号。なければ -1 */
+  areaAt(map, x, y) { return this.areas.findIndex((a) => a.m === map && a.key === keyOf(this.world.maps[map], x, y)); }
 
   #link(node, to, cost, kind) {
     if (!this.links.has(node)) this.links.set(node, []);
@@ -75,9 +79,10 @@ export class Nav {
   /**
    * sources (複数可) からの距離を this.dist に書き、goal に着いたか limit を超えたらやめる。
    * parent を渡すと来た道も残す。rival (相手の距離) を渡すと、相手に先回りされる場所を通らない (edge は相手の距離の見積もり倍率)。
+   * delay は、出発するまでの遅れ (RING 未満)。
    * 戻り値は goal までの距離 (届かなければ Infinity)
    */
-  search(sources, { goal = -1, limit = 1 << 28, parent = null, rival = null, edge = 0.9, dist = this.dist } = {}) {
+  search(sources, { goal = -1, limit = 1 << 28, parent = null, rival = null, edge = 0.9, dist = this.dist, delay = 0 } = {}) {
     dist.fill(-1);
     const ring = Array.from({ length: RING }, () => []);
     const best = new Map();
@@ -90,7 +95,7 @@ export class Nav {
       best.set(node, d); ring[d % RING].push(node); pending++;
       if (parent) parent[node] = from;
     };
-    for (const s of sources) push(s, 0, -1);
+    for (const s of sources) push(s, delay, -1);
     for (let d = 0; pending > 0; d++) {
       const bucket = ring[d % RING];
       for (let i = 0; i < bucket.length; i++) {
