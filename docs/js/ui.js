@@ -113,10 +113,15 @@ export class Ui {
     li.onanimationend = () => li.remove();
     while ($("notes").children.length > 4) $("notes").firstChild.remove();
   }
-  /** 右上の記録に、だれがだれをつかまえたかを足す */
-  caught(by, name) {
-    const li = document.createElement("li"), bold = (textContent) => Object.assign(document.createElement("b"), { textContent });
-    li.append(bold(by), " → ", bold(name));
+  /** 右上に、全員に関わる出来事を足す。parts は文字か { name, role } */
+  log(...parts) {
+    const li = document.createElement("li");
+    for (const part of parts) {
+      if (typeof part === "string") { li.append(part); continue; }
+      const b = Object.assign(document.createElement("b"), { textContent: part.name });
+      b.dataset.role = part.role;
+      li.append(b);
+    }
     $("log").append(li);
     li.onanimationend = () => li.remove();
     while ($("log").children.length > 6) $("log").firstChild.remove();

@@ -74,14 +74,12 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 @keyframes frozen { to { box-shadow: inset 0 0 calc(80 * var(--u)) calc(28 * var(--u)) #7b2cbf; } }
 #atlas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; cursor: pointer; image-rendering: auto; }
 #shout { position: absolute; top: 30%; inset-inline: 0; text-align: center; font-size: calc(48 * var(--u)); }
-#scan { position: absolute; left: calc(5 * var(--u)); bottom: calc(5 * var(--u)); white-space: pre-line; }
 #corner { position: absolute; right: calc(5 * var(--u)); bottom: calc(5 * var(--u)); text-align: right; }
 #corner ul { gap: 0; }
 #events { position: absolute; right: calc(5 * var(--u)); top: calc(5 * var(--u)); text-align: right; }
-#runners { font-size: calc(18 * var(--u)); }
+#status { font-size: calc(18 * var(--u)); }
 #log li { animation: log 10s forwards; }
-#log b { color: var(--runner); }
-#log b:first-child { color: var(--chaser); }
+#log [data-role=runner] { color: var(--runner); }
 @keyframes log { 90% { opacity: 1; } to { opacity: 0; } }
 #corner li { animation-duration: 2.5s; }
 .window { position: absolute; text-shadow: none; color: var(--paper); pointer-events: auto; background: #14202cf2; border: calc(2 * var(--u)) solid var(--paper); border-radius: calc(5 * var(--u)); padding: calc(10 * var(--u)) calc(14 * var(--u)); }

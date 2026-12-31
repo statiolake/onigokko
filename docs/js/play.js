@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const POS_EVERY = 50, JUMP_MS = 400;
 const ELEVATOR_PATIENCE = 10_000; // 中に隠れ続けられないよう、選ばなければ降ろす
 const never = new Promise(() => {});
+const SCAN_SOON = 30_000; // スキャンが近いと知らせる時期
 const FLAG = { hidden: 1, dash: 2, frozen: 4, caught: 8, chaser: 16 };
 const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
@@ -22,11 +23,12 @@ export class Play {
     this.me = null;
     this.pos = null;
     this.step = null; // 進行中の 1 歩かジャンプ
+    this.warned = null; // 予告を出したスキャンの時刻
     this.passed = null; // くぐってきた扉 { from: 元のマップ, dir: 進んでいた向き }
     this.busy = false; // スクリプトか窓が操作を止めている
     this.run = 0; // 強制移動や試合終了で、途中のスクリプトを捨てるための番号
     this.talked = new Map(); // 段階のある会話の進み具合
-    this.t = -READY; this.next = 0; this.seq = 0; this.sentAt = 0; this.flash = 0; this.scannedAt = -Infinity; this.phase = ""; this.over = false; this.watch = null; // 観戦で見たい人の id
+    this.t = -READY; this.next = 0; this.seq = 0; this.sentAt = 0; this.flash = 0; this.phase = ""; this.over = false; this.watch = null; // 観戦で見たい人の id
     ui.clear(); ui.clearNotes();
     $("shout").textContent = "";
     const mine = this.roster.get(this.id);
@@ -43,7 +45,7 @@ export class Play {
       case "me": return this.#update(msg);
       case "place": return this.#place(msg);
       case "scan": this.roster.get(msg.id).scan = msg.scan; return;
-      case "scanned": playSe("scan"); this.scannedAt = this.t; return;
+      case "scanned": playSe("scan"); this.ui.log("位置情報が更新された"); return;
       case "say": return this.busy ? this.ui.note(msg.text) : this.#script((g) => g.say(msg.text));
       case "renamed": this.roster.get(msg.id).name = msg.name; return;
       case "caught": return this.#caught(msg);
@@ -61,6 +63,7 @@ export class Play {
     if (msg.t < this.t - 1_000) return;
     this.t = msg.t; this.next = msg.next;
     this.#announce();
+    if (this.t >= HEAD_START && !this.over && this.next - this.t <= SCAN_SOON && this.warned !== this.next) { this.warned = this.next; this.ui.log(`${SCAN_SOON / 1000}秒以内にスキャン`); }
     for (const [id, m, x, y, d, mv, z, flags] of msg.players) {
       this.states.set(id, { m, x, y, d, mv, z, flags });
       if (id === this.id) continue;
@@ -83,7 +86,7 @@ export class Play {
     if (id === this.id) this.#shout("つかまった！");
     if (id === this.id && this.settings.caught === "watch") this.#abort();
     if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
-    this.ui.caught(name(by), name(id));
+    this.ui.log({ name: name(by), role: "chaser" }, " → ", { name: name(id), role: "runner" });
   }
 
   get #phaseNow() { return this.t < 0 ? "よーい..." : this.t < HEAD_START ? "スタート！" : "追跡開始！"; }
@@ -394,19 +397,16 @@ export class Play {
     this.atlas.draw([first, ...rest], now, scans);
   }
 
-  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、左下の次回スキャン、右上の逃走者の人数。つかまえた記録は右上に、ほかの出来事は右下に短く出す (ui.caught, ui.note) */
+  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、右上の残り時間と逃走者の人数。全員に関わる出来事はその下に、自分だけのことは右下に短く出す (ui.log, ui.note) */
   #hud() {
     const { t } = this, set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-    set("runners", `逃走者 ${[...this.states.values()].filter(({ flags }) => !(flags & (FLAG.caught | FLAG.chaser))).length}人`);
+    const { limit } = this.settings, runners = [...this.states.values()].filter(({ flags }) => !(flags & (FLAG.caught | FLAG.chaser))).length;
+    set("status", `${limit && t >= HEAD_START ? `のこり ${clock(HEAD_START + limit - t)}　` : ""}逃走者 ${runners}人`);
     set("countdown", t >= 0 && t < HEAD_START ? String(Math.ceil((HEAD_START - t) / 1000)) : "");
     $("countdown").classList.toggle("waiting", this.me.role === "chaser"); // 待つ側には中央に出す
     const frozen = t >= 0 && !this.over && !this.me.caught && t < this.me.frozenUntil;
     $("frozen").hidden = !frozen;
     if (frozen) set("frozen-left", String(Math.ceil((this.me.frozenUntil - t) / 1000)));
-    const since = t - this.scannedAt, soon = (Math.floor(Math.max(0, this.next - t) / 30_000) + 1) * 30;
-    const scan = since < 500 ? "スキャン中..." : since < 3_000 ? "新しい位置情報が利用可能になりました！" : t < HEAD_START ? "" : `次回スキャン：${soon}秒以内`;
-    const { limit } = this.settings;
-    set("scan", limit && t >= HEAD_START ? `のこり ${clock(HEAD_START + limit - t)}\n${scan}` : scan);
     set("watching", this.me.caught && !this.over && this.watching ? `${this.watching}を見ています（決定で切り替え）` : "");
   }
 }
