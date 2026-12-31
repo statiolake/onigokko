@@ -211,7 +211,7 @@ export class Runner {
   /** 一人に追われるときは、隠れ明けを読まれにくいように周期を少しずらす。BGM が鳴ったらすぐ隠れる */
   #hide() {
     const { bot } = this;
-    const delay = !bot.alarm && bot.opponents.length === 1 ? 1_000 : 0;
+    const delay = !bot.alarm && bot.opponents.length === 1 ? 6_000 : 0;
     if (bot.t >= bot.hideReady + delay) bot.skill();
   }
 
