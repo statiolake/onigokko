@@ -46,6 +46,7 @@ class Roads {
       return next;
     });
     // 待つ場所としての良さ (秒)。見つかりにくく、袋小路でないほどよい
+    this.open = nav.exitsOf.map((exits) => exits.filter((e) => e.kind === "warp").length >= 2);
     this.charm = new Float64Array(n).fill(-Infinity);
     spots.forEach(({ area }, s) => { if (area >= 0) this.charm[area] = Math.max(this.charm[area], -60 * Math.min(1, pursuit.risk[s] * 10) - 60 * pursuit.trap[s]); });
   }
@@ -497,13 +498,14 @@ export class Chaser {
 
   /** マップ m の、全部の区画への距離が near の所から探すときの、いちばん良い行き先と価値。keep: 迷わないよう、はっきり良くなるまで変えない行き先 */
   #outlook(m, near, keep = null) {
-    const { bot, mass, veil } = this, { t, nav } = bot, { areas, areaBase } = nav, { dist, after } = Roads.of(bot), byMap = new Float64Array(areaBase.length), all = new Float64Array(areaBase.length), found = []; // マップごとの見当の数。all は隠れているものも含む
+    const { bot, mass, veil } = this, { t, nav } = bot, { areas, areaBase } = nav, { dist, after, open } = Roads.of(bot), byMap = new Float64Array(areaBase.length), all = new Float64Array(areaBase.length), found = []; // マップごとの見当の数。all は隠れているものも含む
     mass.fill(0); veil.fill(0);
     for (const h of this.mind.hunches.values()) for (let i = 0; i < PLACES; i++) {
       const to = h.to[i], a = h.due[i] === Infinity || h.due[i] + dist[h.next[i]][to] / PER_SECOND * 1000 < t + near[to] / PER_SECOND * 1000 ? to : h.at[i]; // 着くころには、相手も着いている
       if (!mass[a] && !veil[a]) found.push(a);
-      all[areas[a].m]++;
-      if (t + near[a] / PER_SECOND * 1000 < h.hide[i]) veil[a]++; else { mass[a]++; byMap[areas[a].m]++; } // 隠れている相手は、入っただけでは分からない
+      const weight = bot.friends.size && open[areas[a].m] ? 3 : 1;
+      all[areas[a].m] += weight;
+      if (t + near[a] / PER_SECOND * 1000 < h.hide[i]) veil[a] += weight; else { mass[a] += weight; byMap[areas[a].m] += weight; } // 隠れている相手は、入っただけでは分からない
     }
     const mates = [...bot.friends.values()].filter((f) => t - f.t < GLANCE * 2).map((f) => dist[nav.spots[f.spot].area]).filter((d) => d !== undefined);
     const inMap = byMap.reduce((lists) => (lists.push([]), lists), []);
