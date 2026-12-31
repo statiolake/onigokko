@@ -1,6 +1,6 @@
 // 試合中の 1 人ぶんの画面と操作。自分の移動はここで決め、ホストへ位置を知らせる。
 import { DIRS, FERRY_WAIT, FLOORS, World, dirOf, elevatorExit, elevatorWait } from "./world.js";
-import { DASH, HEAD_START, HIDE, ITEMS, READY, ROLE, SCANS_PER_PAGE, SPEED, USABLE, scanAge } from "./rules.js";
+import { DASH, HEAD_START, HIDE, ITEMS, READY, ROLE, SPEED, USABLE, scanAge } from "./rules.js";
 import { playBgm, playSe } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
@@ -22,6 +22,7 @@ export class Play {
     this.me = null;
     this.pos = null;
     this.step = null; // 進行中の 1 歩かジャンプ
+    this.passed = null; // くぐってきた扉 { from: 元のマップ, dir: 進んでいた向き }
     this.busy = false; // スクリプトか窓が操作を止めている
     this.run = 0; // 強制移動や試合終了で、途中のスクリプトを捨てるための番号
     this.talked = new Map(); // 段階のある会話の進み具合
@@ -70,6 +71,7 @@ export class Play {
 
   #place({ epoch, m, x, y, effect }) {
     this.#abort();
+    this.passed = null;
     this.epoch = epoch;
     this.#enter(m, x, y);
     if (effect) { this.flash = 1; playSe("warp"); }
@@ -167,6 +169,7 @@ export class Play {
     while (left > 0) {
       if (!this.step) {
         const dir = this.busy || this.#stuck ? 0 : this.input.dir();
+        if (this.passed && !this.#keeps(dir)) this.passed = null;
         if (!dir || !this.#begin(dir)) { p.mv = 0; return; }
       }
       const s = this.step, use = Math.min(left, s.time - s.spent);
@@ -195,11 +198,19 @@ export class Play {
         continue;
       }
       if (!this.world.canStep(this.map, p.x, p.y, sx, sy)) continue;
+      if (this.passed && this.world.touched(this.map, p.x + sx, p.y + sy, p.x, p.y)?.door?.[0] === this.passed.from) continue; // 押しっぱなしで、来た扉へ戻らない
       this.bumped = null;
       this.step = { x: p.x, y: p.y, dx: sx, dy: sy, time: 1000 * Math.hypot(sx, sy) / speed, spent: 0 };
       return true;
     }
     return false;
+  }
+
+  /** 扉をくぐったときの向きへ、まだ進み続けているか */
+  #keeps(dir) {
+    if (!dir) return false;
+    const [ax, ay] = DIRS[dir], [bx, by] = DIRS[this.passed.dir];
+    return ax * bx + ay * by > 0;
   }
 
   #overlap(e, x, y) { return Math.abs(e.x - x) < 2 && (y === e.y || y === e.y - 1); }
@@ -241,7 +252,7 @@ export class Play {
   // ---- イベント ----
   #event(e) {
     if (e.look !== undefined && e.on === "act" && !e.still) e.d = dirOf(Math.sign(Math.round(this.pos.x) - e.x), Math.sign(Math.round(this.pos.y) - e.y) || (this.pos.x === e.x ? 1 : 0));
-    if (e.door) return this.#enter(...e.door);
+    if (e.door) { this.passed = { from: this.map.id, dir: this.pos.d }; return this.#enter(...e.door); }
     if (e.jump) return this.#script((g) => g.jump(...e.jump));
     if (e.floor) return this.#script((g) => this.#elevator(g, e.floor));
     if (e.ferry) return this.#script((g) => this.#ferry(g, e.ferry));
@@ -306,7 +317,7 @@ export class Play {
   // ---- メニュー ----
   /** メニューに並ぶもの。signal は、メニューを開かずに直接呼ぶキーの合図 */
   get #commands() {
-    const map = { label: "全体マップ", key: "M", signal: "map", detail: this.me.caught ? "全員の居場所と、マップのつながりを見る。\n人を押すと、その人の視点になる。" : "自分と仲間の居場所、マップのつながりを見る。", run: (g) => g.atlas() };
+    const map = { label: "全体マップ", key: "M", signal: "map", detail: this.me.caught ? "全員の居場所と、マップのつながりを見る。\n人を押すと、その人の視点になる。" : "自分と仲間の居場所、相手がスキャンされたマップを見る。", run: (g) => g.atlas() };
     const quit = this.quit ? [{ label: "試合をやめる", detail: "全員でロビーに戻る。", run: (g) => this.#quit(g) }] : [];
     if (this.me.caught) return [map, ...quit];
     const runner = this.me.role === "runner", skill = this.#skill;
@@ -314,7 +325,6 @@ export class Play {
       map,
       { label: "アイテム", key: "I", signal: "items", detail: "持っているアイテムを使う。", run: (g) => this.#items(g) },
       { label: skill.name, count: skill.status, key: runner ? "H" : "V", signal: "skill", off: !skill.ready, detail: skill.text, run: () => { this.link.send({ type: "skill" }); } },
-      { label: "スキャナー", key: "S", signal: "scan", detail: ITEMS[24].text, run: (g) => this.#showScans(g) },
       ...quit,
     ];
   }
@@ -347,18 +357,6 @@ export class Play {
     this.link.send({ type: "use", item: USABLE[n] });
   }
 
-  #ago(scan) { return `およそ${scanAge(this.t - scan.t) / 1000}秒前`; }
-
-  #showScans(g) {
-    const lines = this.#opponents.map(({ name, scan }) => {
-      if (!scan) return `${name}：まだスキャンされていません。`;
-      return `${name}：${scan.hidden ? "不明" : this.world.maps[scan.m].name}（${this.#ago(scan)}）`;
-    });
-    const pages = [];
-    while (lines.length) pages.push(`スキャンした位置：\n${lines.splice(0, SCANS_PER_PAGE).join("\n")}`);
-    return g.say(...pages);
-  }
-
   // ---- 描画 ----
   #draw(now) {
     let map = this.map, focus = this.pos;
@@ -385,13 +383,14 @@ export class Play {
     if (this.ui.atlasOpen) this.#drawAtlas(now);
   }
 
-  /** 出すのは自分と仲間の居場所。相手の居場所は、スキャナーなどで調べるもの。観戦中は全員を見せる */
+  /** 出すのは自分と仲間の居場所。相手は、スキャンされたマップと時刻だけ。観戦中は全員を見せる */
   #drawAtlas(now) {
     const mark = (id) => ({ ...this.others.get(id), id, name: this.roster.get(id).name, color: this.#flag(id, FLAG.chaser) ? "#ff9a86" : "#a8e6ff" });
     const eye = this.me.caught ? this.#watched : undefined, first = eye === undefined ? { ...this.pos, color: "#f2c14e" } : mark(eye);
     const friend = (id) => this.me.caught || this.#flag(id, FLAG.chaser) === (this.me.role === "chaser");
     const rest = [...this.others.keys()].filter((id) => id !== eye && !this.#flag(id, FLAG.caught) && friend(id)).map(mark);
-    this.atlas.draw([first, ...rest], now);
+    const scans = this.me.caught ? [] : this.#opponents.filter((p) => p.scan).map(({ id, name, scan }) => ({ name, color: this.#flag(id, FLAG.chaser) ? "#ff9a86" : "#a8e6ff", m: scan.hidden ? null : scan.m, ago: scanAge(this.t - scan.t) / 1000 }));
+    this.atlas.draw([first, ...rest], now, scans);
   }
 
   /** 画面に常に出すのは、追う側が動きだすまでの秒数と、左下の次回スキャンだけ。ほかの出来事は右下に短く出す (ui.note) */

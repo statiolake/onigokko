@@ -55,7 +55,7 @@ export class Runner {
     if (bot.opponents.length === 1 && bot.alarm && t < HEAD_START + 25_000 && bot.use(ITEM.acid)) return true;
     const calm = this.#calm();
     // 飛び先の見込みを知るため、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
-    if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readScans();
+    if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readMap();
     const { ready, coming } = this.#refuges();
     this.safe = ready && !bot.unread && bot.items[ITEM.warp] > 0;
     if (this.safe && bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < JUMP) && bot.use(ITEM.warp)) return true;

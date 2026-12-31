@@ -2,7 +2,7 @@
 import { dirOf } from "./world.js";
 
 const ARROWS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
-const SIGNALS = { KeyZ: "ok", Enter: "ok", Space: "ok", KeyX: "cancel", Escape: "cancel", KeyH: "skill", KeyV: "skill", KeyS: "scan", KeyM: "map", KeyI: "items" };
+const SIGNALS = { KeyZ: "ok", Enter: "ok", Space: "ok", KeyX: "cancel", Escape: "cancel", KeyH: "skill", KeyV: "skill", KeyM: "map", KeyI: "items" };
 
 export class Input {
   constructor(signal) {

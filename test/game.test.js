@@ -122,7 +122,7 @@ test("逃げるCPUは袋小路では待たず、ワープが無いときに居�
   assert.ok(havens.size >= 4, `待つ場所が ${havens.size} 通りしかない`);
 });
 
-test("CPUは、仲間の居場所を画面か全体マップで知る。相手の居場所は全体マップでは分からない", () => {
+test("CPUは、仲間の居場所を画面か全体マップで知る。相手は、スキャンされたマップだけが分かる", () => {
   const { g } = setup(["runner", "chaser", "chaser"]), [r, a, b] = g.players;
   class Mind { think() {} }
   a.cpu = "hard"; a.bot = new Bot(g, a, { chaser: Mind });
@@ -133,6 +133,12 @@ test("CPUは、仲間の居場所を画面か全体マップで知る。相手�
   assert.ok(a.bot.busy);
   run(g, 3_000);
   assert.deepEqual([a.bot.friends.get(b.id).m, a.bot.friends.has(r.id), a.bot.memory.get(r.id)?.m], [3, false, undefined]);
+  run(g, HEAD_START + 1_000);
+  g.use(b.id, 28);
+  a.bot.readMap();
+  run(g, g.t + 2_000);
+  const { m, x } = a.bot.memory.get(r.id);
+  assert.deepEqual([a.bot.friends.has(r.id), m, x], [false, 17, undefined]);
 });
 
 test("CPUに見えるのは、人の画面に映る範囲。マップの端では、カメラが止まるぶん反対側が広く見える", () => {

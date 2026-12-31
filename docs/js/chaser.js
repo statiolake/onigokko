@@ -283,7 +283,7 @@ export class Chaser {
     }
 
     if (this.#opening()) return;
-    if (bot.unread && !bot.visible.length && bot.running) return bot.readScans();
+    if (bot.unread && !bot.visible.length && bot.running) return bot.readMap();
     if (bot.running && this.#items()) return;
     if (this.#glance()) return;
     if (!bot.stuck) this.#chase();

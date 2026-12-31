@@ -94,7 +94,7 @@ export class Game {
   /** 相手はアイテムごとの決まりで選ぶ。いなければ減らない。効いた相手を返す */
   use(id, item) {
     const p = this.get(id), rule = ITEMS[item];
-    if (!rule || rule.keep) throw new Error(`使えないアイテム ${item}`);
+    if (!rule) throw new Error(`使えないアイテム ${item}`);
     if (!this.running || p.caught || !(p.items[item] > 0)) return;
     const [find, act, none] = {
       25: [() => this.#nearest(p), (q) => this.#freeze(p, q), "同じマップに相手がいません。"],

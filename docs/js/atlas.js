@@ -48,6 +48,7 @@ function thumbnail(world, m, chips) {
   return c;
 }
 
+const SCAN_LINES = 5; // 1 つのマップに書く、スキャンの行数
 const REACH = 32; // 点を押したとみなす近さ
 
 export class Atlas {
@@ -85,21 +86,42 @@ export class Atlas {
     g.textAlign = "left";
     for (const { text, x, y } of GROUPS) this.#text(g, text, ORIGIN.x + x * SCALE, ORIGIN.y + y * SCALE, "#f2c14e");
     this.#text(g, "全体マップ", ORIGIN.x, 50, "#f2c14e", 36);
-    this.#text(g, "輪：現在地　　船：同じ番号どうしを行き来する", ORIGIN.x, 900, "#a9bac4", 24);
+    this.#text(g, "輪：現在地　　点線：スキャンされたマップ　　船：同じ番号どうしを行き来する", ORIGIN.x, 900, "#a9bac4", 24);
     return c;
   }
 
-  /** marks は { id?, m, x, y, color, name? }。先頭 (自分か、見ている相手) は輪で強調する */
-  draw(marks, now) {
+  /**
+   * marks: { id?, m, x, y, color, name? }。先頭 (自分か、見ている相手) は輪で強調する
+   * scans: { name, color, m, ago }。スキャンされたマップ (不明なら null) を点線で囲み、何秒前かを添える
+   */
+  draw(marks, now, scans) {
     this.base ??= this.#base();
     this.marks = marks;
     const g = this.canvas.getContext("2d"), [first] = marks;
     g.drawImage(this.base, 0, 0);
+    this.#scans(g, scans);
     for (const mark of marks.toReversed()) this.#dot(g, mark, 9);
     g.textAlign = "center"; g.textBaseline = "middle";
     for (const { m, x, y, name, color } of marks) if (name) { const [cx, cy] = this.#at(m, x + 1, y + 1); this.#text(g, name, cx, cy - 22, color); }
     const [x, y] = this.#at(first.m, first.x + 1, first.y + 1), k = (now % 1200) / 1200;
     g.strokeStyle = "#fff"; g.globalAlpha = 1 - k; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 10 + k * 26, 0, 7); g.stroke(); g.globalAlpha = 1;
+  }
+
+  #scans(g, scans) {
+    const at = Map.groupBy(scans, ({ m }) => (m === this.world.elevatorMap ? 22 : m));
+    g.textBaseline = "middle"; g.textAlign = "center";
+    const line = ({ name, ago }) => `${name} ${ago ? `${ago}秒前` : "30秒以内"}`;
+    for (const [id, list] of at) {
+      if (id === null) continue;
+      const m = this.world.maps[id], [x, y] = this.#at(id, 0, 0), [right, bottom] = this.#at(id, m.W, m.H), shown = list.length > SCAN_LINES ? list.slice(0, SCAN_LINES - 1) : list;
+      g.strokeStyle = "#101014"; g.lineWidth = 7; g.strokeRect(x, y, right - x, bottom - y);
+      g.setLineDash([10, 7]); g.strokeStyle = list[0].color; g.lineWidth = 4; g.strokeRect(x, y, right - x, bottom - y); g.setLineDash([]);
+      const texts = [...shown.map(line), ...(shown.length < list.length ? [`ほか${list.length - shown.length}人`] : [])], top = (y + bottom) / 2 - (texts.length - 1) * 11;
+      texts.forEach((text, i) => this.#text(g, text, (x + right) / 2, top + i * 22, list[0].color));
+    }
+    const unknown = at.get(null) ?? [];
+    g.textAlign = "left";
+    for (let i = 0; i < unknown.length; i += 4) this.#text(g, `${i ? "　　　" : "不明："}${unknown.slice(i, i + 4).map(line).join("、")}`, ORIGIN.x, 800 + i / 4 * 26, unknown[0].color, 24);
   }
 
   /** 画面のその位置にいる人の id。点か名前の近くを押せばよい。いなければ undefined */

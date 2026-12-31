@@ -1,6 +1,6 @@
 // CPU の体。見る・聞く・覚える・歩く・メニューを操作する、までを受け持ち、作戦は Runner と Chaser に任せる。
 // 作戦に渡すのは、人が画面と音とメニューで知れることだけ。試合の中身 (#game) は、作戦からは見えない。
-import { DASH, FREEZE, HEAD_START, HIDE, SCANS_PER_PAGE, SPEED, USABLE, scanAge } from "./rules.js";
+import { DASH, FREEZE, HEAD_START, HIDE, SPEED, USABLE, scanAge } from "./rules.js";
 import { PER_SECOND } from "./nav.js";
 import { Pursuit } from "./pursuit.js";
 import { Runner } from "./runner.js";
@@ -47,7 +47,7 @@ export class Bot {
     this.nextItem = this.level.items;
     this.visible = []; // 画面に見えている相手 (近い順)。{ id, t, m, x, y, node, spot, mv, hidden, dashing, frozenUntil }
     this.memory = new Map(); // 相手 id -> 最後の手がかり。見えたときのもの、またはマップだけの { id, t, m }。作戦が印を書き足してよい
-    this.scans = new Map(); // 相手 id -> スキャナーで読んだ記録 { t, m }。隠れていたら m は null
+    this.scans = new Map(); // 相手 id -> 全体マップで読んだスキャンの記録 { t, m }。隠れていたら m は null
     this.friends = new Map(); // 仲間の id -> 最後に知った居場所 { id, t, m, x, y, node, spot }。画面に見えたか、全体マップを開いたとき
     this.unread = false; // まだ読んでいないスキャンがある
     this.alarm = false; // 同じマップに、隠れていない相手がいる (BGM で分かる)
@@ -130,19 +130,15 @@ export class Bot {
     return true;
   }
 
-  /** スキャナーを開き、全員ぶん読んで閉じる */
-  readScans() {
-    if (this.#hands) return false;
-    const pages = Math.ceil(this.opponents.length / SCANS_PER_PAGE);
-    this.unread = false;
-    this.#operate(1 + pages * 2, pages, () => { for (const q of this.#game.opponents(this.#p)) if (q.scan) this.#readScan(q); }, () => { this.unread = true; });
-    return true;
-  }
-
-  /** 全体マップを開き、仲間の居場所を見て閉じる */
+  /** 全体マップを開き、仲間の居場所と、相手のスキャンの記録を見て閉じる */
   readMap() {
     if (this.#hands) return false;
-    this.#operate(2, 1, () => { for (const q of this.#game.allies(this.#p)) this.#meet(q); });
+    const { unread } = this;
+    this.unread = false;
+    this.#operate(2, 1, () => {
+      for (const q of this.#game.allies(this.#p)) this.#meet(q);
+      for (const q of this.#game.opponents(this.#p)) if (q.scan) this.#readScan(q);
+    }, () => { this.unread = unread; });
     return true;
   }
   #meet(q) {
@@ -155,7 +151,7 @@ export class Bot {
     this.#hands = { done: this.t + (keys * press + pages * read) * this.#waver(), act, quit };
   }
 
-  /** スキャナーに出るのは、マップと 30 秒刻みの時刻だけ。音を聞いた時刻と合えば、そちらを使う */
+  /** スキャンの記録に出るのは、マップと 30 秒刻みの時刻だけ。音を聞いた時刻と合えば、そちらを使う */
   #readScan(q) {
     const ago = scanAge(this.t - q.scan.t), t = scanAge(this.t - this.#lastScan) === ago ? this.#lastScan : this.t - ago - 15_000, m = q.scan.hidden ? null : q.scan.m;
     const old = this.scans.get(q.id), last = this.memory.get(q.id);
