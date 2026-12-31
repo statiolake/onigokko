@@ -10,13 +10,13 @@ const AMPLE = 60; // 追う側からの遠さは、ここまでしか数えな�
 const TRAFFIC_COST = 60; // 追う側がよく通る所
 const TRAP_COST = 20; // 見つかる前にマップの外へ出られない所
 const JUMP = 30; // 動ける相手がこれより近くに見えたら、ワープで逃げる (半マス)
-const LOTTERY = 14; // 読まれないよう、行き先はくじで決める。いちばん良い所よりこれだけ劣るごとに、当たりが e 分の 1 になる
+const LOTTERY = 9; // 読まれないよう、行き先はくじで決める。いちばん良い所よりこれだけ劣るごとに、当たりが e 分の 1 になる
 const DOORSTEP_COST = 60; // 出てきた相手に、気付く間もなく触られる所
 const DOORSTEP = 5; // 出入口からこれより近い所 (秒)
 const OLD = 60; // 追う側の居場所の手がかりを、道を選ぶのに使う長さ (秒)
-const LATE = 7; // ハイディングを、逆算した時刻よりどれだけ早く使ってよいか (秒)
 const CALM = 10; // 追う側がこれより近いあいだは、急がないメニューを開かない (秒)
 const OWN = 15; // ワープで逃げ込む先に、自分の受け持ちを選ぶことの良さ (秒)
+const SUSPECT = 15; // 相手が何人もいるとき、BGM が鳴ったのを、これより最近に見た相手だと考える (秒)
 const REFUGE = 3; // ワープで逃げ込む先は、これより遠いこと (秒)
 const FLEE = 14; // 追われているときに考える逃げ先の遠さ (秒)
 
@@ -59,9 +59,15 @@ export class Runner {
     if (this.safe && bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < JUMP) && bot.use(ITEM.warp, ready)) return true;
     const near = bot.visible.find((q) => t >= q.frozenUntil && far(bot, q) < (q.dashing ? 22 : 13));
     if (enemy) return near !== undefined && bot.use(ITEM.acid, near.id);
-    const clue = bot.latest;
-    if (bot.alarm) return !(clue?.node !== undefined && t - clue.t < 3_000) && !bot.pointing && bot.use(ITEM.pointer, clue?.id ?? bot.opponents[0]);
+    if (bot.alarm) return !this.safe && this.#locate();
     return calm && ready === null && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone, this.#charge);
+  }
+
+  /** BGM が鳴っているのに見えない相手の向きを、ポインターで確かめる。足が止まるので、だれが来たのか見当がつかないうちは使わない */
+  #locate() {
+    const { bot } = this, { t, latest, opponents } = bot, seen = latest?.node !== undefined ? t - latest.t : Infinity;
+    if (bot.pointing || seen < 3_000 || (opponents.length > 1 && seen > SUSPECT * 1_000)) return false;
+    return bot.use(ITEM.pointer, opponents.length > 1 ? latest.id : opponents[0]);
   }
 
   /** 自分の受け持ちの追う側。ドローンは飛ばし直すと 30 秒ワープに使えなくなるので、仲間どうしで違う相手に使うよう、並び順で割り振る */
@@ -199,11 +205,10 @@ export class Runner {
     bot.approach(goal);
   }
 
-  /** 開始直後はドローンが飛んでくるので隠れる。そのあとは、定時のスキャンと、続く 30 秒 (ワープでも逃げられない) を隠れて過ごせるよう、スキャンから逆算した時刻に使う。早く使っても回数は増えず、足が遅くなるだけ */
+  /** 次の定時のスキャンまでに使い直せないなら、その直前まで取っておく。スキャンのあと 30 秒は、ワープでも逃げられない。ただし BGM が鳴ったら、もう相手が同じマップにいるので使う */
   #hide() {
-    const { bot } = this, { t, level } = bot, wait = bot.nextScan - t, cycle = HIDE.time + HIDE.cool;
-    if (t < bot.hideReady) return;
-    if (t > HEAD_START + 1_000 && wait > level.think * 2 && (wait < cycle || wait % cycle > LATE * 1_000)) return;
+    const { bot } = this, wait = bot.nextScan - bot.t;
+    if (bot.t < bot.hideReady || (!bot.alarm && wait > bot.level.think * 2 && wait < HIDE.time + HIDE.cool)) return;
     bot.skill();
   }
 
