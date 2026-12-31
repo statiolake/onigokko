@@ -261,6 +261,51 @@ class Hunch {
   }
 }
 
+/** 隠れ始めの候補を1秒刻みで持つ。最初は開幕に近い時刻をやや重く見る。 */
+class Rhythm {
+  cycle = HIDE.time + HIDE.cool;
+  odds = Array.from({ length: this.cycle / 1_000 }, (_, i) => i * 1_000 <= HIDE.cool ? 1 : 0.1);
+  last = -Infinity;
+
+  watch(bot, scan) {
+    if (scan && scan !== this.scan) {
+      this.scan = scan;
+      this.#learn(scan.t, scan.m === null);
+    }
+    // BGM が静かなだけでは別のマップにいるかもしれない。
+    if (!bot.alarm && !bot.visible.length) return;
+    const hidden = !bot.alarm;
+    if (hidden === this.hidden && bot.t - this.last < 2_000) return;
+    this.last = bot.t;
+    this.hidden = hidden;
+    this.#learn(bot.t, hidden);
+  }
+
+  #phase(t, i) {
+    return (t - HEAD_START + this.cycle - i * 1_000) % this.cycle;
+  }
+
+  #learn(t, hidden) {
+    if (t < HEAD_START) return;
+    let peak = 0;
+    for (let i = 0; i < this.odds.length; i++) {
+      if ((this.#phase(t, i) < HIDE.time) !== hidden) this.odds[i] *= 0.1;
+      peak = Math.max(peak, this.odds[i]);
+    }
+    // 次に隠れるのが遅れる場合もあるので、外れた候補も少し残す。
+    for (let i = 0; i < this.odds.length; i++) this.odds[i] = Math.max(0.01, this.odds[i] / peak);
+  }
+
+  ready(t) {
+    let total = 0, open = 0;
+    for (let i = 0; i < this.odds.length; i++) {
+      total += this.odds[i];
+      if (this.#phase(t, i) >= HIDE.time) open += this.odds[i];
+    }
+    return open >= total * 0.6;
+  }
+}
+
 export class Chaser {
   constructor(bot) {
     this.bot = bot;
@@ -338,6 +383,9 @@ export class Chaser {
     for (const id of foes) if (!hunches.has(id)) hunches.set(id, new Hunch(bot, id));
     for (const id of hunches.keys()) if (!foes.includes(id)) hunches.delete(id);
     for (const h of hunches.values()) h.update(mind.exposure, mind.exposed);
+    if (bot.level.sharp && bot.running && !bot.friends.size && foes.length === 1) {
+      (mind.rhythm ??= new Rhythm()).watch(bot, bot.scans.get(foes[0]));
+    }
     this.#listen();
     if (bot.exposed !== mind.exposed) { mind.exposed = bot.exposed; mind.exposure = bot.node; }
   }
@@ -373,11 +421,9 @@ export class Chaser {
     if (bot.alarm) return !bot.pointing && bot.use(ITEM.pointer);
     // 残りのドローンを、残り時間に割り振る
     const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * (bot.opponents.length > 1 && bot.items[ITEM.drone] <= 3 ? 0.7 : 0.3);
-    // 単独では開幕から隠れ続ける相手を想定し、操作の遅れを見込んで隠れ明けを狙う。
-    if (!bot.friends.size && about.length === 1 && (t - HEAD_START) % (HIDE.time + HIDE.cool) < HIDE.time + 2_000) return false;
     if (t - mind.droneAt < pace || bot.nextScan - t < 8_000) return false;
     const useful = about.some(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0));
-    if (!useful || !bot.use(ITEM.drone)) return false;
+    if (!useful || (mind.rhythm && !mind.rhythm.ready(t)) || !bot.use(ITEM.drone)) return false;
     mind.droneAt = t;
     return true;
   }
