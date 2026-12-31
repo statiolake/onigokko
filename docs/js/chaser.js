@@ -320,11 +320,12 @@ export class Chaser {
 
   /** マップ m の、全部の区画への距離が near の所から探すときの、いちばん良い行き先と価値。keep: 迷わないよう、はっきり良くなるまで変えない行き先 */
   #outlook(m, near, keep = null) {
-    const { bot, mass, veil } = this, { t, nav } = bot, { areas, areaBase } = nav, { dist, after } = Roads.of(bot), byMap = new Float64Array(areaBase.length), found = [];
+    const { bot, mass, veil } = this, { t, nav } = bot, { areas, areaBase } = nav, { dist, after } = Roads.of(bot), byMap = new Float64Array(areaBase.length), all = new Float64Array(areaBase.length), found = []; // マップごとの見当の数。all は隠れているものも含む
     mass.fill(0); veil.fill(0);
     for (const h of this.mind.hunches.values()) for (let i = 0; i < PLACES; i++) {
       const to = h.to[i], a = h.due[i] === Infinity || h.due[i] + dist[h.next[i]][to] / PER_SECOND * 1000 < t + near[to] / PER_SECOND * 1000 ? to : h.at[i]; // 着くころには、相手も着いている
       if (!mass[a] && !veil[a]) found.push(a);
+      all[areas[a].m]++;
       if (t + near[a] / PER_SECOND * 1000 < h.hide[i]) veil[a]++; else { mass[a]++; byMap[areas[a].m]++; } // 隠れている相手は、入っただけでは分からない
     }
     const mates = [...bot.friends.values()].filter((f) => t - f.t < GLANCE * 2).map((f) => dist[nav.spots[f.spot].area]).filter((d) => d !== undefined);
@@ -334,14 +335,15 @@ export class Chaser {
       const at = areas[g].m, w = after[g];
       let sum = 0;
       if (at !== m) sum = byMap[at]; // 別のマップは、入れば BGM でいるかどうかが分かる
-      for (const a of inMap[at]) sum += (at === m && inView(areas[a], areas[g], bot.level.sight) ? mass[a] : 0) + (far(areas[a], areas[g]) < bot.level.notice ? veil[a] : 0);
+      for (const a of inMap[at]) sum += (at === m && inView(areas[a], areas[g], bot.level.sight) ? mass[a] : 0) + (veil[a] && far(areas[a], areas[g]) < bot.level.notice ? veil[a] : 0);
       let next = 0; // いなかったときの、次の行き先
       for (let k = 0; k < byMap.length; k++) if (k !== at) next = Math.max(next, byMap[k] * w[k]);
       return (sum + REST * next) * late(near[g]) * (mates.some((d) => d[g] + slack < near[g]) ? SHARE : 1);
     };
+    const most = REST * byMap.reduce((a, b) => Math.max(a, b));
     let goal = keep, best = keep === null ? 0 : value(keep, seconds(LEAD)) * 1.8;
     for (const g of found) {
-      if (near[g] === FAR || near[g] < seconds(0.5)) continue;
+      if (near[g] === FAR || near[g] < seconds(0.5) || (all[areas[g].m] + most) * late(near[g]) <= best) continue; // どう見ても、いまの一番に届かない
       const v = value(g);
       if (v > best) { best = v; goal = g; }
     }
