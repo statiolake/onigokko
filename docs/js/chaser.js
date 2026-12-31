@@ -57,6 +57,7 @@ class Hunch {
     this.due = new Float64Array(PLACES); // 次の区画に着く時刻
     this.hide = new Float64Array(PLACES).fill(-Infinity); // いつまで隠れているか
     this.habit = Uint8Array.from({ length: PLACES }, () => Math.floor(bot.random() * 4)); // 隠れ方の癖。0: 定時のスキャンにだけ合わせる、1: 使えるときはいつも、2: いつもだが、定時のスキャンに間に合わなくなるなら取っておく、3: 定時のスキャンに間に合うよう、逆算した時刻に
+    this.wary = Uint8Array.from({ length: this.hide.length }, () => Math.floor(bot.random() * 2)); // BGM が鳴ったら隠れるか
     this.mark = new Int16Array(PLACES); // 最後のスキャンに映ったはずのマップ。隠れていたら -1
     this.alive = new Int32Array(PLACES);
     this.shown = null; this.track = null;
@@ -100,7 +101,7 @@ class Hunch {
   }
 
   /** exposure: 自分が最後にスキャンされた節。相手がワープしたなら、そこにいる */
-  update(exposure, exposed) {
+  update(exposure, exposed, others) {
     const { bot } = this;
     const droned = exposed !== bot.exposed && bot.nextScan === this.nextScan && bot.opponents.length === 1;
     this.refuge = exposure !== null && bot.t - exposed > WARP_MIN_AGE + 500 ? this.#areaOf(exposure) : -1; // 相手がいま、スキャナワープで飛べる所
@@ -119,7 +120,13 @@ class Hunch {
     }
     this.#walk();
     if (droned && this.refuge >= 0 && bot.t < this.cameAt + 4_000) for (let i = 0; i < PLACES; i++) if (bot.random() < 0.85) this.#leave(i, this.refuge, bot.t, this.#here()); // 入ったとたんにドローンが来た。いま飛んだ相手が、次の逃げ道を用意している
-    this.#sift(clue);
+    this.#sift(clue, others);
+  }
+
+  /** 同じマップに、隠れずにいる見込み */
+  near() {
+    const { at, hide } = this, { t, m, nav } = this.bot;
+    return at.reduce((n, a, i) => n + (nav.areas[a].m === m && t >= hide[i]), 0) / at.length;
   }
 
   /** 隠れられるのは 30 秒、そのあと 20 秒は隠れられない */
@@ -138,7 +145,7 @@ class Hunch {
     for (let i = 0; i < PLACES; i++) if (t < hide[i] === hidden) alive[n++] = i;
     for (let i = 0; i < PLACES; i++) {
       if (t < hide[i] === hidden) continue;
-      if (n) { const j = alive[Math.floor(random() * n)]; hide[i] = hide[j]; habit[i] = habit[j]; }
+      if (n) { const j = alive[Math.floor(random() * n)]; hide[i] = hide[j]; habit[i] = habit[j]; this.wary[i] = this.wary[j]; }
       else hide[i] = hidden ? t + HIDE.time * random() : t - HIDE.cool * random();
     }
   }
@@ -155,20 +162,25 @@ class Hunch {
   }
 
   /** 見聞きしたことと食い違う「もしも」を捨て、残ったもので埋める */
-  #sift(clue) {
-    const { bot, at, hide, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav, alone = bot.opponents.length === 1, heard = bot.alarm && alone;
+  #sift(clue, others) {
+    const { bot, at, hide, wary, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav, alone = bot.opponents.length === 1, heard = bot.alarm && alone;
     const scan = bot.scans.get(this.id), shown = scan === this.scan ? null : scan.m ?? -1;
     this.scan = scan;
     if (shown !== null) this.shown = null;
     const arrow = clue?.pointed && clue.t === t ? Math.atan2(clue.y - y, clue.x - x) : null;
-    if (this.m !== m) { this.m = m; this.cameAt = t; this.heard = false; this.met = false; }
-    if (this.heard && !heard) this.#react((i) => t >= hide[i]); // BGM が急にやんだ
+    if (this.m !== m) { this.m = m; this.cameAt = t; this.heard = false; this.met = false; this.rang = false; }
+    if (this.rang && !bot.alarm) this.#react((i) => t >= hide[i]); // BGM が急にやんだ
     else if (!heard && !this.met && t > this.cameAt + 700) { this.met = true; this.#react((i) => t < hide[i]); } // 隠れたままでも、相手には BGM が聞こえる
-    this.heard = heard;
+    const rings = bot.alarm && !this.rang && !alone && !bot.visible.some((c) => !c.hidden); // 見えていないだれかがいる
+    this.rang = bot.alarm; this.heard = heard;
+    const doubt = rings && this.near() > 0 ? others : 1; // ほかの相手だけで BGM の説明がつく見込み
     let n = 0;
     for (let i = 0; i < PLACES; i++) {
-      const a = areas[at[i]], here = a.m === m, faint = t < hide[i];
+      const a = areas[at[i]], here = a.m === m;
+      if (here && !bot.alarm && wary[i] && t > BRACE && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time; // 鳴る間もなく隠れた
+      const faint = t < hide[i];
       if (heard ? !here || faint : here && !faint && !bot.alarm) continue; // BGM
+      if (doubt < 1 && (!here || faint) && bot.random() > doubt) continue;
       if (here) {
         if (faint ? far(a, bot) < bot.level.notice * STILL : bot.sees(a)) continue;
         if (arrow !== null && Math.cos(Math.atan2(a.y - y, a.x - x) - arrow) < 0.9) continue;
@@ -186,7 +198,7 @@ class Hunch {
     const { bot, at, hide, refuge } = this, { t, m, nav, random } = bot, foe = this.#here();
     for (let i = 0; i < PLACES; i++) {
       if (nav.areas[at[i]].m !== m || !which(i)) continue;
-      if (refuge >= 0 && nav.areas[refuge].m !== m && random() < JUMPS) this.#leave(i, refuge, t, foe);
+      if (!(this.wary[i] && t > hide[i] + HIDE.cool) && refuge >= 0 && nav.areas[refuge].m !== m && random() < JUMPS) this.#leave(i, refuge, t, foe);
       else if (t > BRACE && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time;
     }
   }
@@ -199,7 +211,7 @@ class Hunch {
       if (k < n && alive[k] === i) { k++; continue; }
       if (n > 3) {
         const j = alive[Math.floor(random() * n)];
-        at[i] = at[j]; to[i] = to[j]; next[i] = next[j]; due[i] = due[j]; hide[i] = hide[j]; habit[i] = habit[j]; mark[i] = mark[j];
+        at[i] = at[j]; to[i] = to[j]; next[i] = next[j]; due[i] = due[j]; hide[i] = hide[j]; habit[i] = habit[j]; this.wary[i] = this.wary[j]; mark[i] = mark[j];
         if (random() < 0.1) this.#leave(i, at[i], t, foe);
       } else { // 見当が外れた。長く見ていない所のどこか
         let a = from + Math.floor(random() * size);
@@ -243,7 +255,8 @@ export class Chaser {
     const { bot, mind } = this, { hunches } = mind, foes = bot.opponents;
     for (const id of foes) if (!hunches.has(id)) hunches.set(id, new Hunch(bot, id));
     for (const id of hunches.keys()) if (!foes.includes(id)) hunches.delete(id);
-    for (const h of hunches.values()) h.update(mind.exposure, mind.exposed);
+    const near = new Map(bot.alarm ? [...hunches].map(([id, h]) => [id, h.near()]) : []);
+    for (const [id, h] of hunches) h.update(mind.exposure, mind.exposed, 1 - [...near].reduce((p, [k, v]) => (k === id ? p : p * (1 - Math.max(v, 0.05))), 1));
     if (bot.exposed !== mind.exposed) { mind.exposed = bot.exposed; mind.exposure = bot.node; }
   }
 
