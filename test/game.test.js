@@ -114,7 +114,7 @@ test("逃げるCPUは袋小路では待たず、ワープが無いときに居�
     havens.add(`${r.m},${r.x},${r.y}`);
     run(g, Math.max(g.t, HEAD_START + 40_000));
     r.hideUntil = 0;
-    g.use(1, 28, 0);
+    g.use(1, 28);
     const { m, t } = r.scan;
     while (r.m === m && g.t < t + 40_000) g.tick(g.t + 33); // 出たあとで追われて戻るのは構わない
     assert.notEqual(r.m, m, `シード ${seed}: 居場所を知られたのに、マップ ${m} から出ない`);
@@ -179,18 +179,18 @@ test("ハイディングは30秒続き、さらに20秒は使えない。追う�
   run(g, t + 50_100); g.skill(0); assert.ok(g.hidden(g.get(0)));
 });
 
-test("2分ごとのスキャンと、30秒たってからのスキャナワープ。失敗しても減る", () => {
+test("2分ごとのスキャンと、30秒たってからのスキャナワープ。飛べる相手がいなければ減らない", () => {
   const { g, of } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50);
   run(g, HEAD_START + 100);
-  g.use(1, 26, 0); assert.match(of("say").at(-1).text, /一度もスキャン/);
+  g.use(1, 26); assert.match(of("say").at(-1).text, /ワープできる相手がいません/);
   run(g, HEAD_START + SCAN_INTERVAL + 100);
   assert.equal(of("scan").length, 2);
-  g.use(1, 26, 0); assert.match(of("say").at(-1).text, /十分たっていません/);
-  assert.equal(g.get(1).items[26], 1);
+  g.use(1, 26); assert.match(of("say").at(-1).text, /ワープできる相手がいません/);
+  assert.equal(g.get(1).items[26], 3);
   go(g, 0, 19, 20, 40);
   run(g, g.t + 31_000);
-  g.use(1, 26, 0);
+  g.use(1, 26);
   assert.equal(g.get(1).m, 3);
   assert.ok(of("place").at(-1).effect);
 });
@@ -199,9 +199,9 @@ test("隠れている相手の位置はスキャン結果に載らない", () =>
   const { g, of } = setup(["runner", "chaser"]);
   go(g, 0, 3, 50, 50);
   run(g, HEAD_START + 100);
-  g.skill(0); g.use(1, 28, 0);
+  g.skill(0); g.use(1, 28);
   assert.deepEqual(Object.keys(of("scan").at(-1).scan).sort(), ["hidden", "t"]);
-  g.use(1, 26, 0); assert.match(of("say").at(-1).text, /不明/);
+  g.use(1, 26); assert.match(of("say").at(-1).text, /ワープできる相手がいません/);
 });
 
 test("アシドメールは、同じマップの隠れていないいちばん近い相手に効き、いなければ減らない", () => {
@@ -218,6 +218,30 @@ test("アシドメールは、同じマップの隠れていないいちばん�
   assert.deepEqual(held(), [2]);
   assert.match(of("say").at(-1).text, /相手がいません/);
   assert.equal(g.get(1).items[25], 1);
+});
+
+test("スキャナワープは、飛べる相手のうちのだれかの所へ飛ぶ", () => {
+  const maps = new Set();
+  for (let seed = 1; seed <= 20; seed++) {
+    const { g } = setup(["chaser", "runner", "runner", "runner", "runner"], { seed });
+    go(g, 1, 3, 50, 50); go(g, 2, 19, 20, 40); go(g, 3, 17, ...world.nearestStandable(17, 60, 60)); go(g, 4, 2, 48, 78);
+    run(g, HEAD_START + 100);
+    run(g, HEAD_START + SCAN_INTERVAL + 100);
+    g.get(3).scan = { t: g.t, hidden: true };
+    run(g, g.t + 31_000);
+    g.get(4).scan = { ...g.get(4).scan, t: g.t };
+    g.use(0, 26);
+    maps.add(g.get(0).m);
+  }
+  assert.deepEqual([...maps].sort((a, b) => a - b), [3, 19]);
+});
+
+test("ポインターは、同じマップの隠れていないいちばん近い相手を指す", () => {
+  const { g } = setup(["runner", "chaser", "chaser", "chaser"]);
+  run(g, HEAD_START + 100);
+  go(g, 0, 3, 50, 50); go(g, 1, 3, 50, 60); go(g, 2, 3, 50, 54); go(g, 3, 2, 48, 50);
+  g.use(0, 29);
+  assert.equal(g.get(0).pointer.id, 2);
 });
 
 test("アシドメールは5秒動きを止める", () => {

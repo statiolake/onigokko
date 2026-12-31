@@ -94,7 +94,7 @@ export class Room {
         member.seq = msg.seq;
         return this.game.move(member.id, msg);
       case "skill": return playing && this.game.skill(member.id);
-      case "use": return playing && this.game.use(member.id, msg.item, msg.target);
+      case "use": return playing && this.game.use(member.id, msg.item);
       case "give": return playing && this.game.give(member.id, msg.item);
       default: throw new Error(`知らない連絡 ${msg.type}`);
     }

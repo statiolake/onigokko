@@ -1,6 +1,6 @@
 // CPU の体。見る・聞く・覚える・歩く・メニューを操作する、までを受け持ち、作戦は Runner と Chaser に任せる。
 // 作戦に渡すのは、人が画面と音とメニューで知れることだけ。試合の中身 (#game) は、作戦からは見えない。
-import { DASH, FREEZE, HEAD_START, HIDE, ITEMS, SCANS_PER_PAGE, SPEED, USABLE, scanAge } from "./rules.js";
+import { DASH, FREEZE, HEAD_START, HIDE, SCANS_PER_PAGE, SPEED, USABLE, scanAge } from "./rules.js";
 import { PER_SECOND } from "./nav.js";
 import { Pursuit } from "./pursuit.js";
 import { Runner } from "./runner.js";
@@ -117,16 +117,14 @@ export class Bot {
   /** ハイディングかダッシュ。キー 1 つで、歩きながら使える */
   skill() { this.#game.skill(this.id); }
 
-  /** アイテム画面を開き、選び、相手を選んで決定する。アシドメールは、同じマップのいちばん近い相手に効く。使えなければ false */
-  use(item, target) {
-    const { t, level } = this, at = USABLE.indexOf(item), foes = this.opponents;
+  /** アイテム画面を開き、選んで決定する。だれに効くかは選べない。使えなければ false */
+  use(item) {
+    const { t, level } = this, at = USABLE.indexOf(item);
     if (!this.running || !this.items[item] || this.#hands || t < this.nextItem || (level.items === 0 && !level.sharp)) return false;
-    if (ITEMS[item].nearest && !this.alarm) return false; // BGM が変わっていなければ、だれにも効かない
-    const pick = ITEMS[item].target && foes.length > 1 ? 1 + turn(foes.indexOf(target), foes.length) : 0; // 相手が 1 人か、選ばないアイテムなら聞かれない
+    if ((item === ITEM.acid || item === ITEM.pointer) && !this.alarm) return false; // BGM が変わっていなければ、だれにも効かない
     this.nextItem = t + level.items;
-    this.#operate(2 + turn(at, USABLE.length) + pick, 0, () => {
-      if (ITEMS[item].target && !this.opponents.includes(target)) return;
-      const hit = this.#game.use(this.id, item, target);
+    this.#operate(2 + turn(at, USABLE.length), 0, () => {
+      const hit = this.#game.use(this.id, item);
       if (item === ITEM.acid && hit) this.#heard.set(hit.id, this.t + FREEZE); // だれに効いたかは、画面に出る
     });
     return true;

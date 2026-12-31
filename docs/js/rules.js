@@ -12,13 +12,13 @@ export const WARP_MIN_AGE = 30_000;
 /** 1 秒に進む歩数 (1 歩 = 半マス = 8px) */
 export const SPEED = { normal: 15, hide: 11.25, dash: 26.25 };
 
-/** count: 初期の所持数 (スキャナーは減らない)。target: 相手を 1 人選ぶ。nearest: 同じマップのいちばん近い相手に効く */
+/** count: 初期の所持数 (スキャナーは減らない)。相手は選ばず、使うとすぐ効く */
 export const ITEMS = {
   24: { name: "スキャナー", text: "相手の位置を取得できる。2分に1回更新される。", count: 1, keep: true },
-  25: { name: "アシドメール", text: "同じマップにいる、いちばん近い相手を\n数秒間動けなくする。", count: 1, nearest: true },
-  26: { name: "スキャナワープ", text: "相手の前回スキャン位置までワープできる。\n条件がいろいろあって、失敗時はなくなるので注意。", count: 3, target: true },
-  28: { name: "ドローン", text: "相手の位置をスキャンしてくる。\n例のごとくハイディングは不可。", count: 5, target: true },
-  29: { name: "ポインター", text: "相手の位置を指し示す。20秒間有効。\nハイディングは見破れない。", count: 3, target: true },
+  25: { name: "アシドメール", text: "同じマップにいる、いちばん近い相手を\n数秒間動けなくする。", count: 1 },
+  26: { name: "スキャナワープ", text: "だれかの前回スキャン位置へワープする。\n30秒以上前の位置だけが対象。", count: 3 },
+  28: { name: "ドローン", text: "だれか1人の位置をスキャンしてくる。\n例のごとくハイディングは不可。", count: 5 },
+  29: { name: "ポインター", text: "同じマップにいる、いちばん近い相手を\n20秒間指し示す。ハイディングは見破れない。", count: 3 },
 };
 /** アイテム画面に並ぶ順 */
 export const USABLE = Object.keys(ITEMS).map(Number).filter((id) => !ITEMS[id].keep);

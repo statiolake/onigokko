@@ -264,7 +264,7 @@ export class Chaser {
     if (this.openingTarget !== undefined && bot.t >= this.openingAt) {
       const target = this.openingTarget;
       this.openingTarget = undefined;
-      if (bot.opponents.includes(target)) bot.use(ITEM.acid, target);
+      if (bot.opponents.includes(target)) bot.use(ITEM.acid);
     }
     if (!bot.moving) {
       const { areas, areaBase } = bot.nav;
@@ -298,7 +298,7 @@ export class Chaser {
     if (prey) {
       if (t < prey.frozenUntil) return false;
       const gap = far(bot, prey);
-      return gap > 8 && gap < (level.sharp ? 55 : 40) && bot.use(ITEM.acid, prey.id);
+      return gap > 8 && gap < (level.sharp ? 55 : 40) && bot.use(ITEM.acid);
     }
     const about = bot.opponents.map((id) => {
       const scan = bot.scans.get(id), clue = bot.memory.get(id);
@@ -307,14 +307,14 @@ export class Chaser {
     const pick = (list) => list[Math.floor(bot.random() * list.length)]?.id;
     // 30 秒たった位置へ飛ぶほうが、歩くより早いとき
     const old = about.filter(({ scan, age, stale }) => scan && scan.m !== null && age > WARP_MIN_AGE + 1_000 && stale >= age - 3_000 && scan.m !== bot.m && this.#to(scan.m) > seconds(8));
-    if (old.length) return bot.use(ITEM.warp, old.reduce((a, b) => (b.age < a.age ? b : a)).id);
-    if (!level.sharp) return about.every((a) => a.stale > 12_000) && bot.use(ITEM.drone, pick(about));
-    if (bot.alarm) return bot.latest !== undefined && t - bot.latest.t > 2_500 && !bot.pointing && bot.use(ITEM.pointer, bot.latest.id);
+    if (old.length) return bot.use(ITEM.warp);
+    if (!level.sharp) return about.every((a) => a.stale > 12_000) && bot.use(ITEM.drone);
+    if (bot.alarm) return bot.latest !== undefined && t - bot.latest.t > 2_500 && !bot.pointing && bot.use(ITEM.pointer);
     // 残りのドローンを、残り時間に割り振る
     const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * (bot.opponents.length > 1 && bot.items[ITEM.drone] <= 3 ? 0.7 : 0.3);
     if (t - mind.droneAt < pace || bot.nextScan - t < 8_000) return false;
     const id = pick(about.filter(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0)));
-    if (id === undefined || !bot.use(ITEM.drone, id)) return false;
+    if (id === undefined || !bot.use(ITEM.drone)) return false;
     mind.droneAt = t;
     return true;
   }

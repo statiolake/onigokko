@@ -91,16 +91,20 @@ export class Game {
     this.#tell(p);
   }
 
-  /** 効いた相手を返す */
-  use(id, item, targetId) {
+  /** 相手はアイテムごとの決まりで選ぶ。いなければ減らない。効いた相手を返す */
+  use(id, item) {
     const p = this.get(id), rule = ITEMS[item];
     if (!rule || rule.keep) throw new Error(`使えないアイテム ${item}`);
     if (!this.running || p.caught || !(p.items[item] > 0)) return;
-    const target = rule.target ? this.get(targetId) : rule.nearest ? this.#nearest(p) : null;
-    if (rule.nearest && !target) return this.#say(p, "同じマップに相手がいません。");
-    if (target && (target.caught || target.role === p.role)) return this.#say(p, "その相手には使えません。");
+    const [find, act, none] = {
+      25: [() => this.#nearest(p), (q) => this.#freeze(p, q), "同じマップに相手がいません。"],
+      26: [() => this.#anyone(p, ({ scan }) => scan && !scan.hidden && this.t - scan.t > WARP_MIN_AGE), (q) => this.warp(p, q.scan.m, q.scan.x, q.scan.y), "ワープできる相手がいません。"],
+      28: [() => this.#anyone(p, () => true), (q) => this.#drone(p, q), "相手がいません。"],
+      29: [() => this.#nearest(p), (q) => this.#point(p, q), "同じマップに相手がいません。"],
+    }[item], target = find();
+    if (!target) return this.#say(p, none);
     p.items[item]--;
-    ({ 25: () => this.#freeze(p, target), 26: () => this.#scanWarp(p, target), 28: () => this.#drone(p, target), 29: () => this.#point(p, target) })[item]();
+    act(target);
     this.#tell(p);
     return target;
   }
@@ -130,20 +134,20 @@ export class Game {
     const gap = (q) => Math.hypot(q.x - p.x, q.y - p.y);
     return this.opponents(p).filter((q) => q.m === p.m && !this.hidden(q)).reduce((best, q) => (best && gap(best) <= gap(q) ? best : q), null);
   }
+  /** 条件に合う相手から、くじで 1 人 */
+  #anyone(p, ok) {
+    const list = this.opponents(p).filter(ok);
+    return list[Math.floor(this.random() * list.length)];
+  }
   #freeze(p, target) {
     target.frozenUntil = this.t + FREEZE;
     this.#note(target, "アシドメールの効果発動中...");
     this.#note(p, `${target.name}の足を止めた！`);
     this.#tell(target);
   }
-  #scanWarp(p, { scan }) {
-    if (!scan) return this.#say(p, "まだ一度もスキャンされていません。");
-    if (scan.hidden) return this.#say(p, "相手の前回位置が不明なため、\nワープできません。");
-    if (this.t - scan.t <= WARP_MIN_AGE) return this.#say(p, "まだスキャンから時間が十分たっていません。");
-    this.warp(p, scan.m, scan.x, scan.y);
-  }
   #drone(p, target) {
     this.#note(target, "ドローンが使用されました。");
+    this.#note(p, `${target.name}をスキャンした`);
     this.#scan(target);
     target.bot?.hear("droned");
     this.emit(p.id, { type: "scanned" });

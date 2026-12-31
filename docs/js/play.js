@@ -344,15 +344,7 @@ export class Play {
       return { label: ITEMS[id].name, count: `×${count}`, detail: ITEMS[id].text, off: !count || this.t < HEAD_START };
     }));
     if (n < 0) return;
-    const item = USABLE[n], target = ITEMS[item].target ? await this.#aim(g) : null;
-    if (target !== undefined) this.link.send({ type: "use", item, target });
-  }
-
-  /** 使う相手。1 人しかいなければ聞かない。やめたら undefined */
-  async #aim(g) {
-    const list = this.#opponents;
-    const n = list.length === 1 ? 0 : await g.choose("だれに？", list.map((p) => ({ label: p.name })));
-    return list[n]?.id;
+    this.link.send({ type: "use", item: USABLE[n] });
   }
 
   #ago(scan) { return `およそ${scanAge(this.t - scan.t) / 1000}秒前`; }

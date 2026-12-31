@@ -51,29 +51,29 @@ export class Runner {
   /** 追う側が 30 秒前にいた所へ飛ぶワープを、いつでも使える逃げ道として用意しておき、追う側が来たら使う */
   #items() {
     const { bot } = this, { t, level } = bot, enemy = bot.visible[0], gap = enemy ? far(bot, enemy) : Infinity;
-    if (!level.sharp) return gap < 14 && bot.use(ITEM.acid, enemy.id);
+    if (!level.sharp) return gap < 14 && bot.use(ITEM.acid);
     // 開幕に足止めされたら、相手が走りだした頃に受け持ちを止め、先回りを防ぐ
-    if (bot.stuck && t >= HEAD_START + 2_000 && t < HEAD_START + 8_000 && bot.use(ITEM.acid, this.#charge)) return true;
+    if (bot.stuck && t >= HEAD_START + 2_000 && t < HEAD_START + 8_000 && bot.use(ITEM.acid)) return true;
     const calm = this.#calm();
     // 読まないとワープで逃げられないので、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
     if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readScans();
     const { ready, coming } = this.#refuges();
     this.safe = ready !== null && !bot.unread && bot.items[ITEM.warp] > 0;
-    if (this.safe && bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < JUMP) && bot.use(ITEM.warp, ready)) return true;
+    if (this.safe && bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < JUMP) && bot.use(ITEM.warp)) return true;
     const near = bot.visible.find((q) => t >= q.frozenUntil && far(bot, q) < (q.dashing ? 22 : 13));
-    if (enemy) return near !== undefined && bot.use(ITEM.acid, near.id);
+    if (enemy) return near !== undefined && bot.use(ITEM.acid);
     if (bot.alarm) return !this.safe && this.#locate();
-    return calm && ready === null && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone, this.#charge);
+    return calm && ready === null && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone);
   }
 
   /** BGM が鳴っているのに見えない相手の向きを、ポインターで確かめる。足が止まるので、だれが来たのか見当がつかないうちは使わない */
   #locate() {
     const { bot } = this, { t, latest, opponents } = bot, seen = latest?.node !== undefined ? t - latest.t : Infinity;
     if (bot.pointing || seen < 3_000 || (opponents.length > 1 && seen > SUSPECT * 1_000)) return false;
-    return bot.use(ITEM.pointer, opponents.length > 1 ? latest.id : opponents[0]);
+    return bot.use(ITEM.pointer);
   }
 
-  /** 自分の受け持ちの追う側。ドローンは飛ばし直すと 30 秒ワープに使えなくなるので、仲間どうしで違う相手に使うよう、並び順で割り振る */
+  /** 自分の受け持ちの追う側。仲間どうしで違う相手に備えるよう、並び順で割り振る */
   get #charge() {
     const { bot } = this, team = [bot.id, ...bot.friends.keys()].sort((a, b) => a - b);
     return bot.opponents[team.indexOf(bot.id) % bot.opponents.length];
