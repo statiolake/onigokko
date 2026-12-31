@@ -13,7 +13,7 @@ export const LEVELS = {
   normal: { name: "ふつう", speed: 0.92, think: 500, sight: 1, notice: 16, items: 60_000, press: 250, read: 900, sharp: false },
   hard: { name: "つよい", speed: 1, think: 250, sight: 1, notice: 28, items: 0, press: 120, read: 450, sharp: true },
 };
-export const ITEM = { acid: 25, warp: 26, radar: 27, drone: 28, pointer: 29 };
+export const ITEM = { acid: 25, warp: 26, drone: 28, pointer: 29 };
 const SIGHT = { x: 40, y: 30 }; // 人の画面に入る範囲 (半マス)
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
 const JUMP_HEIGHT = 2;
@@ -55,7 +55,6 @@ export class Bot {
     this.veiled = -Infinity; // 相手がハイディング中だと最後に分かった時刻
     this.dashSeen = new Map(); // 相手 id -> ダッシュしているのを最後に見た時刻
     this.exposed = -Infinity; // 自分の居場所がスキャンに載った時刻
-    this.radar = null; // 赤外線レーダーの答え { t, m, found }
     this.searched = new Float64Array(this.nav.areas.length).fill(-Infinity); // 区画ごとの、最後に見た時刻
     this.plan = ""; // いま何をしているつもりか。リプレイに残す
     this.reset();
@@ -168,11 +167,10 @@ export class Bot {
   }
 
   /** 審判からの知らせのうち、人なら音や文章で気付くもの */
-  hear(what, answer) {
+  hear(what) {
     const { t } = this, p = this.#p;
     if (what === "scanned") { this.unread = true; this.#lastScan = t; }
     if ((what === "scanned" || what === "droned") && p.scan?.t === t && !p.scan.hidden) this.exposed = t;
-    if (what === "radar") this.radar = { t, m: p.m, found: answer };
     if (what === "say") this.#operate(2, 1, () => {}); // 文章を読んで閉じる
   }
 

@@ -57,7 +57,7 @@ class Hunch {
     this.mark = new Int16Array(PLACES); // 最後のスキャンに映ったはずのマップ。隠れていたら -1
     this.alive = new Int32Array(PLACES);
     this.shown = null; this.track = null;
-    this.seen = false; this.scan = bot.scans.get(id); this.radar = bot.radar; this.nextScan = bot.nextScan; this.unread = false;
+    this.seen = false; this.scan = bot.scans.get(id); this.nextScan = bot.nextScan; this.unread = false;
     this.#restart(this.#here(), 0, 0); // はじめは、すぐ隣から逃げだす
   }
 
@@ -151,8 +151,8 @@ class Hunch {
   /** 見聞きしたことと食い違う「もしも」を捨て、残ったもので埋める */
   #sift(clue) {
     const { bot, at, hide, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav, alone = bot.opponents.length === 1, heard = bot.alarm && alone;
-    const scan = bot.scans.get(this.id), shown = scan === this.scan ? null : scan.m ?? -1, radar = bot.radar === this.radar || !alone ? null : bot.radar;
-    this.scan = scan; this.radar = bot.radar;
+    const scan = bot.scans.get(this.id), shown = scan === this.scan ? null : scan.m ?? -1;
+    this.scan = scan;
     if (shown !== null) this.shown = null;
     const arrow = clue?.pointed && clue.t === t ? Math.atan2(clue.y - y, clue.x - x) : null;
     if (this.m !== m) { this.m = m; this.cameAt = t; this.heard = false; this.met = false; }
@@ -168,7 +168,6 @@ class Hunch {
         if (arrow !== null && Math.cos(Math.atan2(a.y - y, a.x - x) - arrow) < 0.9) continue;
       }
       if (shown !== null && mark[i] !== shown) continue;
-      if (radar && (here && faint) !== radar.found) continue;
       alive[n++] = i;
     }
     if (shown !== null && shown >= 0 && n) this.shown = at[alive[n >> 1]]; // ワープで飛べる所の見当

@@ -17,7 +17,6 @@ export const ITEMS = {
   24: { name: "スキャナー", text: "相手の位置を取得できる。2分に1回更新される。", count: 1, keep: true },
   25: { name: "アシドメール", text: "相手を数秒間動けなくする。", count: 1, target: true },
   26: { name: "スキャナワープ", text: "相手の前回スキャン位置までワープできる。\n条件がいろいろあって、失敗時はなくなるので注意。", count: 3, target: true },
-  27: { name: "赤外線レーダー", text: "相手が「このマップで」ハイディングしているかを見破る。", count: 3 },
   28: { name: "ドローン", text: "相手の位置をスキャンしてくる。\n例のごとくハイディングは不可。", count: 5, target: true },
   29: { name: "ポインター", text: "相手の位置を指し示す。20秒間有効。\nハイディングは見破れない。", count: 3, target: true },
 };

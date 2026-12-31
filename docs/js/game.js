@@ -98,7 +98,7 @@ export class Game {
     const target = rule.target ? this.get(targetId) : null;
     if (target && (target.caught || target.role === p.role)) return this.#say(p, "その相手には使えません。");
     p.items[item]--;
-    ({ 25: () => this.#freeze(p, target), 26: () => this.#scanWarp(p, target), 27: () => this.#radar(p), 28: () => this.#drone(p, target), 29: () => this.#point(p, target) })[item]();
+    ({ 25: () => this.#freeze(p, target), 26: () => this.#scanWarp(p, target), 28: () => this.#drone(p, target), 29: () => this.#point(p, target) })[item]();
     this.#tell(p);
   }
 
@@ -133,11 +133,6 @@ export class Game {
     if (scan.hidden) return this.#say(p, "相手の前回位置が不明なため、\nワープできません。");
     if (this.t - scan.t <= WARP_MIN_AGE) return this.#say(p, "まだスキャンから時間が十分たっていません。");
     this.warp(p, scan.m, scan.x, scan.y);
-  }
-  #radar(p) {
-    const found = this.opponents(p).some((q) => q.m === p.m && this.hidden(q));
-    this.#say(p, found ? "このマップでハイディングしています！" : "このマップではハイディングしていません。");
-    p.bot?.hear("radar", found);
   }
   #drone(p, target) {
     this.#note(target, "ドローンが使用されました。");
