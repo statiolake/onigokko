@@ -2,7 +2,7 @@
 import { playSe } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
-const CATCHES = 5, NEWS = 14; // 右上に並べる、つかまえた記録とほかの出来事の数
+const LINES = 8, MOST = 14, FRESH = 10_000; // 右上に残す行数。一度にたくさん起きたときは、FRESH ミリ秒のあいだ MOST 行まで出す
 const PAUSE = 250, LETTER = 16;
 
 export class Ui {
@@ -116,7 +116,7 @@ export class Ui {
     li.onanimationend = () => li.remove();
     while ($("notes").children.length > 4) $("notes").firstChild.remove();
   }
-  /** 右上に出来事を足す。parts は文字か { name, role }。つかまえた記録 (kind が "catch"、自分が関われば "catch mine") は残り、ほかは時間で消える */
+  /** 右上に出来事を足す。parts は文字か { name, role }。kind: "catch" はつかまえた記録、"catch mine" は自分が関わったもの、"news" はほかの知らせ。新しいものは残り、古いものから消える */
   log(kind, ...parts) {
     const li = document.createElement("li");
     li.className = kind;
@@ -126,9 +126,16 @@ export class Ui {
       b.dataset.role = part.role;
       li.append(b);
     }
-    $("log").append(li);
-    li.onanimationend = () => li.remove();
-    for (const [same, most] of [[".catch", CATCHES], [":not(.catch)", NEWS]]) [...$("log").querySelectorAll(`li${same}`)].slice(0, -most).forEach((old) => old.remove());
+    const now = performance.now(), log = $("log");
+    li.dataset.at = now;
+    log.append(li);
+    while (log.children.length > MOST) log.firstChild.remove();
+    for (const old of [...log.children].slice(0, -LINES)) {
+      if (old.classList.contains("old")) continue;
+      old.style.animationDelay = `${Math.max(0, FRESH - (now - old.dataset.at))}ms`;
+      old.classList.add("old");
+      old.onanimationend = () => old.remove();
+    }
   }
   clearNotes() { $("notes").replaceChildren(); $("log").replaceChildren(); }
 }

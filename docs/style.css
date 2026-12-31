@@ -85,7 +85,7 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #log { display: grid; justify-items: end; }
 #log li { max-width: calc(300 * var(--u)); text-align: right; }
 #log li.mine { color: var(--go); }
-#log li:not(.catch) { animation: log 10s forwards; }
+#log li.old { animation: log .5s forwards; }
 #log [data-role=runner] { color: var(--runner); }
 #self, #bag { position: absolute; bottom: 0; padding: calc(5 * var(--u)) calc(7 * var(--u)); transition: opacity .2s; }
 #self.under, #bag.under { opacity: .2; }
@@ -108,7 +108,7 @@ select[data-role=chaser], [data-role=chaser] { color: var(--chaser); }
 #bag li + li { margin-top: calc(3 * var(--u)); }
 #bag b { margin-left: auto; padding-left: calc(12 * var(--u)); }
 #bag li.none { opacity: .4; }
-@keyframes log { 90% { opacity: 1; } to { opacity: 0; } }
+@keyframes log { to { opacity: 0; } }
 .window { position: absolute; text-shadow: none; color: var(--paper); pointer-events: auto; background: #14202cf2; border: calc(2 * var(--u)) solid var(--paper); border-radius: calc(5 * var(--u)); padding: calc(10 * var(--u)) calc(14 * var(--u)); }
 #say { inset: auto calc(20 * var(--u)) calc(14 * var(--u)); min-height: calc(100 * var(--u)); font-size: calc(20 * var(--u)); cursor: pointer; }
 #say p { white-space: pre-wrap; }
