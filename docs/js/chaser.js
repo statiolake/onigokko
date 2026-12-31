@@ -302,7 +302,7 @@ class Rhythm {
       total += this.odds[i];
       if (this.#phase(t, i) >= HIDE.time) open += this.odds[i];
     }
-    return open >= total * 0.6;
+    return open >= total * 0.8;
   }
 }
 
