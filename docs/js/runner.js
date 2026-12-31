@@ -15,9 +15,8 @@ const DOORSTEP_COST = 60; // 出てきた相手に、気付く間もなく触ら
 const DOORSTEP = 5; // 出入口からこれより近い所 (秒)
 const OLD = 60; // 追う側の居場所の手がかりを、道を選ぶのに使う長さ (秒)
 const CALM = 10; // 追う側がこれより近いあいだは、急がないメニューを開かない (秒)
-const OWN = 15; // ワープで逃げ込む先に、自分の受け持ちを選ぶことの良さ (秒)
-const SUSPECT = 15; // 相手が何人もいるとき、BGM が鳴ったのを、これより最近に見た相手だと考える (秒)
-const SPRINT = 25; // 相手が何人もいるとき、追う側が動きだしてからこれだけは、移動中に隠れない (秒)。スキャナーを読むのも長くかかるので、足まで遅くすると、まっすぐダッシュしてくる相手に船着き場で追いつかれる
+const TRACK = 15; // 複数の相手がいるとき、見失った相手の向きを確かめる期間 (秒)
+const SCATTER = 7_000; // 追う側が出発地点から散るまでの見込み (ミリ秒)
 const REFUGE = 3; // ワープで逃げ込む先は、これより遠いこと (秒)
 const FLEE = 14; // 追われているときに考える逃げ先の遠さ (秒)
 
@@ -48,50 +47,48 @@ export class Runner {
     if (!bot.stuck) this.#run();
   }
 
-  /** 追う側が 30 秒前にいた所へ飛ぶワープを、いつでも使える逃げ道として用意しておき、追う側が来たら使う */
+  /** 追う側が 30 秒以上前にいた所へ飛ぶワープを、いつでも使える逃げ道として用意しておき、追う側が来たら使う */
   #items() {
     const { bot } = this, { t, level } = bot, enemy = bot.visible[0], gap = enemy ? far(bot, enemy) : Infinity;
     if (!level.sharp) return gap < 14 && bot.use(ITEM.acid);
-    // 開幕に足止めされたら、相手が走りだした頃に受け持ちを止め、先回りを防ぐ
-    if (bot.stuck && t >= HEAD_START + 2_000 && t < HEAD_START + 8_000 && bot.use(ITEM.acid)) return true;
     const calm = this.#calm();
-    // 読まないとワープで逃げられないので、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
+    // 飛び先の見込みを知るため、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
     if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readScans();
     const { ready, coming } = this.#refuges();
-    this.safe = ready !== null && !bot.unread && bot.items[ITEM.warp] > 0;
+    this.safe = ready && !bot.unread && bot.items[ITEM.warp] > 0;
     if (this.safe && bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < JUMP) && bot.use(ITEM.warp)) return true;
-    const near = bot.visible.find((q) => t >= q.frozenUntil && far(bot, q) < (q.dashing ? 22 : 13));
-    if (enemy) return near !== undefined && bot.use(ITEM.acid);
+    const near = bot.visible.some((q) => t >= q.frozenUntil && far(bot, q) < (q.dashing ? 22 : 13));
+    if (enemy) return near && bot.use(ITEM.acid);
     if (bot.alarm) return !this.safe && this.#locate();
-    return calm && ready === null && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone);
+    // 相手が複数なら出発地点で待ち伏せされても飛び先が分散するよう、走りだしてからスキャンする
+    if (this.#sprinting()) return false;
+    return calm && !ready && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone);
   }
 
-  /** BGM が鳴っているのに見えない相手の向きを、ポインターで確かめる。足が止まるので、だれが来たのか見当がつかないうちは使わない */
+  /** BGM が鳴っているのに見えない相手の向きを、ポインターで確かめる。複数いるときは、見失った直後の追跡に取っておく */
   #locate() {
     const { bot } = this, { t, latest, opponents } = bot, seen = latest?.node !== undefined ? t - latest.t : Infinity;
-    if (bot.pointing || seen < 3_000 || (opponents.length > 1 && seen > SUSPECT * 1_000)) return false;
+    if (bot.pointing || seen < 3_000 || (opponents.length > 1 && seen > TRACK * 1_000)) return false;
     return bot.use(ITEM.pointer);
   }
 
-  /** 自分の受け持ちの追う側。仲間どうしで違う相手に備えるよう、並び順で割り振る */
-  get #charge() {
-    const { bot } = this, team = [bot.id, ...bot.friends.keys()].sort((a, b) => a - b);
-    return bot.opponents[team.indexOf(bot.id) % bot.opponents.length];
+  /** 相手が複数なら、散り始めるまで足の遅くなるハイディングとドローンの操作を待つ */
+  #sprinting() {
+    const { bot } = this;
+    return bot.opponents.length > 1 && bot.t < HEAD_START + SCATTER;
   }
 
-  /** ワープで逃げ込める所。ready: いま飛べるうち、追う側からいちばん遠い所をスキャンした相手 (なければ null)。仲間がスキャンし直していると失敗するので、受け持ちの相手を優先する。coming: 時間がたてば飛べる所がある */
+  /** 飛び先はくじで決まる。離れた所のスキャンが一つでもあれば、ドローンで更新せずに待つ */
   #refuges() {
-    const { bot } = this, { t, nav } = bot, charge = this.#charge, own = nav.areaDistances(bot.node), clues = [...bot.memory.values()].filter((c) => t - c.t < OLD * 1_000).map((c) => bot.spread(c));
-    let ready = null, coming = false, best = -Infinity;
+    const { bot } = this, { t, nav } = bot, own = nav.areaDistances(bot.node);
+    let coming = false;
     for (const [id, { m, t: at }] of bot.scans) {
       if (m === null || !bot.opponents.includes(id)) continue;
-      const nearest = (d) => d.subarray(nav.areaBase[m], nav.areaBase[m + 1]).reduce((a, b) => Math.min(a, b), FAR);
-      if (nearest(own) <= seconds(REFUGE)) continue;
-      if (t - at <= WARP_MIN_AGE + 500 || bot.nextScan - t < 1_000) { coming = true; continue; }
-      const v = clues.reduce((a, d) => Math.min(a, nearest(d)), FAR) + (id === charge ? seconds(OWN) : 0);
-      if (v > best) { best = v; ready = id; }
+      if (own.subarray(nav.areaBase[m], nav.areaBase[m + 1]).some((d) => d <= seconds(REFUGE))) continue;
+      if (t - at > WARP_MIN_AGE + 500 && bot.nextScan - t >= 1_000) return { ready: true, coming };
+      coming = true;
     }
-    return { ready, coming };
+    return { ready: false, coming };
   }
 
   /** 足を止めてメニューを開いても、追う側が届かない */
@@ -106,7 +103,7 @@ export class Runner {
     this.known = bot.exposed;
     const threats = t < HEAD_START ? [] : this.#recent(8_000); // 追う側が動きだすまでは、落ち着いて遠くを選ぶ
     if (!threats.length) {
-      if (bot.level.sharp && t > HEAD_START - bot.level.think * 2 && (bot.opponents.length === 1 || t > HEAD_START + SPRINT * 1_000 || !bot.moving || bot.alarm)) this.#hide();
+      if (bot.level.sharp && t > HEAD_START - bot.level.think * 2 && (!this.#sprinting() || !bot.moving || bot.alarm)) this.#hide();
       this.fled = null;
       if (!exposed && (bot.moving || this.settled)) return; // 居場所を知られるか、相手が来るまで動かない
       this.settled = this.#retreat(exposed);
@@ -246,7 +243,9 @@ export class Runner {
     // 読まれないよう、良い区画ほど選ばれやすいくじで行き先を決める。区画の中では、いちばん良いマスへ
     const tops = new Map();
     for (const a of spots) if (!(tops.get(a.area)?.score >= a.score)) tops.set(a.area, a);
-    const lots = [...tops.values()].map((a) => ({ ...a, odds: Math.exp((a.score - best) / seconds(LOTTERY)) }));
+    // 一人で追ってくる相手には、開幕に通る道を読まれにくくする
+    const spread = t < HEAD_START && bot.opponents.length === 1 ? 14 : LOTTERY;
+    const lots = [...tops.values()].map((a) => ({ ...a, odds: Math.exp((a.score - best) / seconds(spread)) }));
     let left = bot.random() * lots.reduce((sum, a) => sum + a.odds, 0);
     const { s: goal } = lots.find((a) => (left -= a.odds) < 0) ?? lots[0];
     bot.plan = "待つ場所へ移る";
