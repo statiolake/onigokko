@@ -222,6 +222,7 @@ class Hunch {
 export class Chaser {
   constructor(bot) {
     this.bot = bot;
+    this.port = bot.level.sharp && !bot.running ? undefined : null; // 開幕の行き先。未定なら undefined、終了後は null
     this.goal = null; // 探しに向かっている区画
     this.planAt = -Infinity;
     this.mind = bot.mind ??= { hunches: new Map(), exposed: bot.exposed, exposure: null, droneAt: -Infinity, mapAt: -Infinity }; // 強制移動しても忘れないこと
@@ -233,10 +234,40 @@ export class Chaser {
   think() {
     const { bot } = this;
     this.#recall();
+    if (this.#opening()) return;
     if (bot.unread && !bot.visible.length && bot.running) return bot.readScans();
     if (bot.running && this.#items()) return;
     if (this.#glance()) return;
     if (!bot.stuck) this.#chase();
+  }
+
+  /** 最初に隠れられる間は、遠くへ逃げる相手の通り道を分担する */
+  #opening() {
+    const { bot } = this;
+    if (this.port === null || !bot.running) return false;
+    if (bot.visible.length || bot.t > HEAD_START + HIDE.time || bot.m === this.port) {
+      this.port = null;
+      return false;
+    }
+    if (this.port === undefined) {
+      // 出発時に見えた仲間と番号順に別々の相手を足止め。北の集落へ厚く、島国にも一人
+      const rank = [...bot.friends.keys()].filter((id) => id < bot.id).length;
+      this.port = rank % 4 === 1 ? 19 : 17;
+      const target = bot.opponents[rank];
+      // 先頭は操作しながら走り出し、後続は少し遅れて通り道を押さえる
+      if (target !== undefined) {
+        const sent = bot.use(ITEM.acid, target);
+        if (sent && rank > 0) return true;
+      }
+    }
+    if (!bot.moving) {
+      const { areas, areaBase } = bot.nav;
+      const middle = Math.floor((areaBase[this.port] + areaBase[this.port + 1]) / 2);
+      bot.go(areas[middle].spot);
+      bot.plan = "船で先を急ぐ";
+    }
+    this.#dash();
+    return true;
   }
 
   /** ときどき全体マップを開き、仲間の居場所を見る */

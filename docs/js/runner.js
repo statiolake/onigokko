@@ -52,6 +52,8 @@ export class Runner {
   #items() {
     const { bot } = this, { t, level } = bot, enemy = bot.visible[0], gap = enemy ? far(bot, enemy) : Infinity;
     if (!level.sharp) return gap < 14 && bot.use(ITEM.acid, enemy.id);
+    // 開幕に足止めされたら、相手が走りだした頃に受け持ちを止め、先回りを防ぐ
+    if (bot.stuck && t >= HEAD_START + 2_000 && t < HEAD_START + 8_000 && bot.use(ITEM.acid, this.#charge)) return true;
     const calm = this.#calm();
     // 読まないとワープで逃げられないので、追われていても、見えていなければ読む。相手を止めたあとだけは、離れるのが先
     if (bot.unread && !enemy && this.#recent(8_000).every((c) => t >= this.#thaw(c))) return bot.readScans();
