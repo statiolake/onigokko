@@ -46,7 +46,10 @@ export class Replay {
     this.said = data.log.findIndex(([at]) => at > t); if (this.said < 0) this.said = data.log.length;
     this.drawn = Math.max(0, data.snaps.findLastIndex((s) => s.t <= t));
     this.play.skipTo(t);
-    for (const [, to, msg] of data.log.slice(0, this.said)) if (to === null && ["scan", "renamed"].includes(msg.type)) this.play.receive(msg);
+    for (const [, to, msg] of data.log.slice(0, this.said)) {
+      if (to !== null) continue;
+      if (msg.type === "caught") this.play.logCatch(msg); else if (["scan", "renamed"].includes(msg.type)) this.play.receive(msg);
+    }
     this.play.receive(data.snaps[this.drawn]);
   }
 

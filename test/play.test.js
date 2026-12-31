@@ -10,7 +10,7 @@ globalThis.Audio = class { cloneNode() { return this; } play() {} pause() {} };
 const { Play } = await import("../docs/js/play.js");
 
 const world = new World(JSON.parse(readFileSync(new URL("../docs/assets/world.json", import.meta.url))));
-const quiet = { clear() {}, clearNotes() {}, note() {}, atlasOpen: false };
+const quiet = { clear() {}, clearNotes() {}, note() {}, log() {}, atlasOpen: false };
 
 /** (m, x, y) に立ち、keys の [向き, ミリ秒] を順に押して、いたマップを順に返す */
 function walk(m, x, y, keys) {

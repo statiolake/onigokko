@@ -2,6 +2,7 @@
 import { playSe } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
+const CATCHES = 5, NEWS = 6; // 右上に並べる、つかまえた記録とほかの出来事の数
 const PAUSE = 250, LETTER = 16;
 
 export class Ui {
@@ -106,16 +107,19 @@ export class Ui {
   }
   get atlasOpen() { return !$("atlas").hidden; }
 
+  /** 自分への知らせ。試合中は右上に、ロビーでは画面の隅に出す */
   note(text) {
+    if (document.body.dataset.screen === "game") return this.log("news", text);
     const li = document.createElement("li");
     li.textContent = text;
     $("notes").append(li);
     li.onanimationend = () => li.remove();
     while ($("notes").children.length > 4) $("notes").firstChild.remove();
   }
-  /** 右上に、全員に関わる出来事を足す。parts は文字か { name, role } */
-  log(...parts) {
+  /** 右上に出来事を足す。parts は文字か { name, role }。つかまえた記録 (kind が "catch") は残り、ほかは時間で消える */
+  log(kind, ...parts) {
     const li = document.createElement("li");
+    li.className = kind;
     for (const part of parts) {
       if (typeof part === "string") { li.append(part); continue; }
       const b = Object.assign(document.createElement("b"), { textContent: part.name });
@@ -124,7 +128,8 @@ export class Ui {
     }
     $("log").append(li);
     li.onanimationend = () => li.remove();
-    while ($("log").children.length > 6) $("log").firstChild.remove();
+    if (kind === "place") $("log").querySelector(".place:not(:last-child)")?.remove(); // いまいる場所は 1 つだけ
+    for (const [same, most] of [[".catch", CATCHES], [":not(.catch)", NEWS]]) [...$("log").querySelectorAll(`li${same}`)].slice(0, -most).forEach((old) => old.remove());
   }
   clearNotes() { $("notes").replaceChildren(); $("log").replaceChildren(); }
 }

@@ -46,7 +46,7 @@ export class Play {
       case "me": return this.#update(msg);
       case "place": return this.#place(msg);
       case "scan": this.roster.get(msg.id).scan = msg.scan; return;
-      case "scanned": playSe("scan"); this.ui.log("位置情報が更新された"); return;
+      case "scanned": playSe("scan"); if (!msg.drone) this.ui.log("news", "位置情報が更新された"); return;
       case "say": return this.busy ? this.ui.note(msg.text) : this.#script((g) => g.say(msg.text));
       case "renamed": this.roster.get(msg.id).name = msg.name; return;
       case "caught": return this.#caught(msg);
@@ -64,7 +64,7 @@ export class Play {
     if (msg.t < this.t - 1_000) return;
     this.t = msg.t; this.next = msg.next;
     this.#announce();
-    if (this.t >= HEAD_START && !this.over && this.next - this.t <= SCAN_SOON && this.warned !== this.next) { this.warned = this.next; this.ui.log(`${SCAN_SOON / 1000}秒以内にスキャン`); }
+    if (this.t >= HEAD_START && !this.over && this.next - this.t <= SCAN_SOON && this.warned !== this.next) { this.warned = this.next; this.ui.log("news", `${SCAN_SOON / 1000}秒以内にスキャン`); }
     for (const [id, m, x, y, d, mv, z, flags] of msg.players) {
       this.states.set(id, { m, x, y, d, mv, z, flags });
       if (id === this.id) continue;
@@ -82,19 +82,19 @@ export class Play {
   }
 
   #caught({ id, by }) {
-    const name = (n) => this.roster.get(n).name;
     playSe("caught");
     if (id === this.id) this.#shout("つかまった！");
     if (id === this.id && this.settings.caught === "watch") this.#abort();
     if (id === this.id && this.settings.caught === "join") this.ui.note("追う側に加わります。");
-    this.ui.log({ name: name(by), role: "chaser" }, " → ", { name: name(id), role: "runner" });
+    this.logCatch({ id, by });
   }
+  logCatch({ id, by }) { this.ui.log("catch", { name: this.roster.get(by).name, role: "chaser" }, " → ", { name: this.roster.get(id).name, role: "runner" }); }
 
-  /** 勝敗は、試合が始まったときの役で決まる。見ていただけの人には、勝ったほうの曲を鳴らす */
+  /** 勝敗は、試合が始まったときの役で決まる。見ていただけの人は、勝ったほうの側とする */
   #finish(winner) {
-    const mine = this.roster.get(this.id);
     this.over = true;
-    this.outcome = !mine || mine.role === winner ? "win" : "lose";
+    this.side = this.roster.get(this.id)?.role ?? winner;
+    this.outcome = this.side === winner ? "win" : "lose";
     this.overAt = null; // 終わって最初に描いた時刻
     this.#abort();
     this.#shout("終了！");
@@ -145,7 +145,7 @@ export class Play {
     if (changed) {
       const m = this.world.maps[id];
       this.map = Object.assign(Object.create(m), { events: m.events.filter((e) => !e.stages || this.#stage(e) < e.stages.length).map(placed) });
-      this.ui.note(m.name);
+      this.ui.log("place", m.name);
     }
     this.#sendPos();
   }
@@ -412,7 +412,7 @@ export class Play {
     this.atlas.draw([first, ...rest], now, scans);
   }
 
-  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、右上の残り時間と逃走者の人数。全員に関わる出来事はその下に、自分だけのことは右下に短く出す (ui.log, ui.note) */
+  /** 画面に常に出すのは、追う側が動きだすまでの秒数と、右上の残り時間、逃走者の人数、つかまえた記録。ほかの出来事もその並びに出し、時間で消す (ui.log) */
   #hud() {
     const { t } = this, set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
     const { limit } = this.settings, runners = [...this.states.values()].filter(({ flags }) => !(flags & (FLAG.caught | FLAG.chaser))).length;

@@ -30,7 +30,7 @@ addEventListener("unhandledrejection", (e) => report(e.reason));
 shell.report = report;
 $("error-close").onclick = () => { $("error").hidden = true; };
 
-const show = (screen) => { for (const id of ["loading", "title", "lobby", "game"]) $(id).hidden = id !== screen; document.body.dataset.screen = screen; $(screen === "game" ? "corner" : "toast").append($("notes")); };
+const show = (screen) => { for (const id of ["loading", "title", "lobby", "game"]) $(id).hidden = id !== screen; document.body.dataset.screen = screen; };
 
 // ---- 素材 ----
 const load = async (path) => {
@@ -76,7 +76,7 @@ function receive(msg) {
       return;
     case "refresh": return refresh();
     case "toLobby": play = null; ui.clear(); show("lobby"); playBgm("title"); return;
-    case "end": play.receive(msg); return drawResult(msg);
+    case "end": play.receive(msg); return drawResult(msg.result);
     default: return play?.receive(msg); // ロビーに戻った直後に届く、終わった試合の連絡は捨てる
   }
 }
@@ -258,9 +258,10 @@ $("refresh").onclick = () => room.refresh();
 
 // ---- 結果 ----
 const minutes = (ms) => `${Math.floor(ms / 60_000)}分${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}秒`;
-function drawResult({ winner, result }) {
-  $("result-title").textContent = winner === "chaser" ? "追う側の勝ち" : "逃げる側の勝ち";
-  $("result-title").dataset.role = winner;
+function drawResult(result) {
+  const { side, outcome } = play;
+  $("result-title").textContent = `${ROLE[side]}側の${outcome === "win" ? "勝ち" : "負け"}`;
+  $("result-title").dataset.role = side;
   $("result-list").replaceChildren(...result.map((r) => el("li", {}, portrait(r.chara), el("b", { textContent: r.name }),
     el("span", { textContent: [r.survived && "逃げきった", r.time !== null && `${minutes(r.time)}でつかまった`, r.catches > 0 && `${r.catches}人つかまえた`].filter(Boolean).join("、") }))));
   $("back").hidden = room === null;

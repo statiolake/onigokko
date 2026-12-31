@@ -147,10 +147,10 @@ export class Game {
   }
   #drone(p, target) {
     this.#note(target, "ドローンが使用されました。");
-    this.#note(p, `${target.name}をスキャンした`);
     this.#scan(target);
+    this.#note(p, `${target.name}：${target.scan.hidden ? "不明" : this.world.maps[target.m].name}`);
     target.bot?.hear("droned");
-    this.emit(p.id, { type: "scanned" });
+    this.emit(p.id, { type: "scanned", drone: true }); // 結果は上の知らせに書いてある
     p.bot?.hear("scanned");
   }
   #point(p, target) {
