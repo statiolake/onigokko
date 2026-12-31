@@ -373,6 +373,8 @@ export class Chaser {
     if (bot.alarm) return !bot.pointing && bot.use(ITEM.pointer);
     // 残りのドローンを、残り時間に割り振る
     const left = bot.limit ? HEAD_START + bot.limit - t : 600_000, pace = left / (bot.items[ITEM.drone] + 1) * (bot.opponents.length > 1 && bot.items[ITEM.drone] <= 3 ? 0.7 : 0.3);
+    // 単独では開幕から隠れ続ける相手を想定し、操作の遅れを見込んで隠れ明けを狙う。
+    if (!bot.friends.size && about.length === 1 && (t - HEAD_START) % (HIDE.time + HIDE.cool) < HIDE.time + 2_000) return false;
     if (t - mind.droneAt < pace || bot.nextScan - t < 8_000) return false;
     const useful = about.some(({ id, scan, age, stale }) => stale > 10_000 && (age > WARP_MIN_AGE + 2_000 || scan.m === null) && (this.#shy(id) < SHY || mind.droneAt < 0));
     if (!useful || !bot.use(ITEM.drone)) return false;
