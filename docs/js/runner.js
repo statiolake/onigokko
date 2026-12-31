@@ -5,7 +5,8 @@ import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
 
 // 待つ場所の選び方。どれも、相手からの遠さ何秒ぶんに数えるか
-const TRAVEL = 90; // これより遠くへは一度に移らない。遠さもここまでしか数えない
+const TRAVEL = 90; // これより遠くへは一度に移らない
+const AMPLE = 60; // 追う側からの遠さは、ここまでしか数えない。いちばん遠い所ばかり選ぶと、仲間も追う側もそこに集まる
 const TRAFFIC_COST = 60; // 追う側がよく通る所
 const TRAP_COST = 20; // 見つかる前にマップの外へ出られない所
 const JUMP = 30; // 動ける相手がこれより近くに見えたら、ワープで逃げる (半マス)
@@ -14,6 +15,7 @@ const DOORSTEP_COST = 60; // 出てきた相手に、気付く間もなく触ら
 const DOORSTEP = 5; // 出入口からこれより近い所 (秒)
 const OLD = 60; // 追う側の居場所の手がかりを、道を選ぶのに使う長さ (秒)
 const CALM = 10; // 追う側がこれより近いあいだは、急がないメニューを開かない (秒)
+const OWN = 15; // ワープで逃げ込む先に、自分の受け持ちを選ぶことの良さ (秒)
 const REFUGE = 3; // ワープで逃げ込む先は、これより遠いこと (秒)
 const FLEE = 14; // 追われているときに考える逃げ先の遠さ (秒)
 
@@ -58,19 +60,25 @@ export class Runner {
     if (enemy) return near !== undefined && bot.use(ITEM.acid, near.id);
     const clue = bot.latest;
     if (bot.alarm) return !(clue?.node !== undefined && t - clue.t < 3_000) && !bot.pointing && bot.use(ITEM.pointer, clue?.id ?? bot.opponents[0]);
-    return calm && ready === null && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone, clue?.id ?? bot.opponents[0]);
+    return calm && ready === null && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone, this.#charge);
   }
 
-  /** ワープで逃げ込める所。ready: いま飛べるうち、追う側からいちばん遠い所をスキャンした相手 (なければ null)。coming: 時間がたてば飛べる所がある */
+  /** 自分の受け持ちの追う側。ドローンは飛ばし直すと 30 秒ワープに使えなくなるので、仲間どうしで違う相手に使うよう、並び順で割り振る */
+  get #charge() {
+    const { bot } = this, team = [bot.id, ...bot.friends.keys()].sort((a, b) => a - b);
+    return bot.opponents[team.indexOf(bot.id) % bot.opponents.length];
+  }
+
+  /** ワープで逃げ込める所。ready: いま飛べるうち、追う側からいちばん遠い所をスキャンした相手 (なければ null)。仲間がスキャンし直していると失敗するので、受け持ちの相手を優先する。coming: 時間がたてば飛べる所がある */
   #refuges() {
-    const { bot } = this, { t, nav } = bot, own = nav.areaDistances(bot.node), clues = [...bot.memory.values()].filter((c) => t - c.t < OLD * 1_000).map((c) => bot.spread(c));
+    const { bot } = this, { t, nav } = bot, charge = this.#charge, own = nav.areaDistances(bot.node), clues = [...bot.memory.values()].filter((c) => t - c.t < OLD * 1_000).map((c) => bot.spread(c));
     let ready = null, coming = false, best = -Infinity;
     for (const [id, { m, t: at }] of bot.scans) {
       if (m === null || !bot.opponents.includes(id)) continue;
       const nearest = (d) => d.subarray(nav.areaBase[m], nav.areaBase[m + 1]).reduce((a, b) => Math.min(a, b), FAR);
       if (nearest(own) <= seconds(REFUGE)) continue;
       if (t - at <= WARP_MIN_AGE + 500 || bot.nextScan - t < 1_000) { coming = true; continue; }
-      const v = clues.reduce((a, d) => Math.min(a, nearest(d)), FAR);
+      const v = clues.reduce((a, d) => Math.min(a, nearest(d)), FAR) + (id === charge ? seconds(OWN) : 0);
       if (v > best) { best = v; ready = id; }
     }
     return { ready, coming };
@@ -208,7 +216,7 @@ export class Runner {
     for (let i = 0; i < count; i++) {
       const s = open[i], { m, area, door } = nav.spots[s];
       if (door || area < 0 || own[s] < seconds(4)) continue;
-      const score = clues.reduce((a, d) => Math.min(a, d[area]), seconds(TRAVEL)) - seconds(TRAFFIC_COST) * Math.min(1, pursuit.risk[s] * 10) - seconds(TRAP_COST) * pursuit.trap[s] - seconds(DOORSTEP_COST) * Math.max(0, 1 - this.doorstep[s] / seconds(DOORSTEP));
+      const score = clues.reduce((a, d) => Math.min(a, d[area]), seconds(AMPLE)) - seconds(TRAFFIC_COST) * Math.min(1, pursuit.risk[s] * 10) - seconds(TRAP_COST) * pursuit.trap[s] - seconds(DOORSTEP_COST) * Math.max(0, 1 - this.doorstep[s] / seconds(DOORSTEP));
       all.push({ s, m, area, score });
     }
     return all;
