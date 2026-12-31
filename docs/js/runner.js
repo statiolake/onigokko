@@ -17,6 +17,7 @@ const OLD = 60; // 追う側の居場所の手がかりを、道を選ぶのに�
 const CALM = 10; // 追う側がこれより近いあいだは、急がないメニューを開かない (秒)
 const OWN = 15; // ワープで逃げ込む先に、自分の受け持ちを選ぶことの良さ (秒)
 const SUSPECT = 15; // 相手が何人もいるとき、BGM が鳴ったのを、これより最近に見た相手だと考える (秒)
+const SPRINT = 25; // 相手が何人もいるとき、追う側が動きだしてからこれだけは、移動中に隠れない (秒)。スキャナーを読むのも長くかかるので、足まで遅くすると、まっすぐダッシュしてくる相手に船着き場で追いつかれる
 const REFUGE = 3; // ワープで逃げ込む先は、これより遠いこと (秒)
 const FLEE = 14; // 追われているときに考える逃げ先の遠さ (秒)
 
@@ -103,7 +104,7 @@ export class Runner {
     this.known = bot.exposed;
     const threats = t < HEAD_START ? [] : this.#recent(8_000); // 追う側が動きだすまでは、落ち着いて遠くを選ぶ
     if (!threats.length) {
-      if (bot.level.sharp && t > HEAD_START - bot.level.think * 2) this.#hide();
+      if (bot.level.sharp && t > HEAD_START - bot.level.think * 2 && (bot.opponents.length === 1 || t > HEAD_START + SPRINT * 1_000 || !bot.moving || bot.alarm)) this.#hide();
       this.fled = null;
       if (!exposed && (bot.moving || this.settled)) return; // 居場所を知られるか、相手が来るまで動かない
       this.settled = this.#retreat(exposed);

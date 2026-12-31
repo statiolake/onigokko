@@ -14,7 +14,7 @@ const SHY = 0.25; // 隠れている見込みがこれより低いときに、�
 const REST = 0.5; // 向かった先にいなかったときの、続きの探しやすさを見込む割合
 const STILL = 0.6; // 薄い相手がじっとしているときの、気付きにくさ
 const BRACE = HEAD_START - 1_000; // 追う側が動きだすまでは、隠れても意味がない
-const JUMPS = 0.85; // 同じマップに入られた相手が、ワープで逃げる見込み
+const JUMPS = 0.4; // 同じマップに入られた相手が、ワープで逃げる見込み
 const SLACK = 7_000; // 逆算した時刻より、これだけ早く隠れることがある
 const HIDE_WHEN_LOST = 0.5; // 見失ったときに隠れている見込み
 
@@ -57,7 +57,6 @@ class Hunch {
     this.due = new Float64Array(PLACES); // 次の区画に着く時刻
     this.hide = new Float64Array(PLACES).fill(-Infinity); // いつまで隠れているか
     this.habit = Uint8Array.from({ length: PLACES }, () => Math.floor(bot.random() * 4)); // 隠れ方の癖。0: 定時のスキャンにだけ合わせる、1: 使えるときはいつも、2: いつもだが、定時のスキャンに間に合わなくなるなら取っておく、3: 定時のスキャンに間に合うよう、逆算した時刻に
-    this.wary = Uint8Array.from({ length: this.hide.length }, () => Math.floor(bot.random() * 2)); // BGM が鳴ったら隠れるか
     this.mark = new Int16Array(PLACES); // 最後のスキャンに映ったはずのマップ。隠れていたら -1
     this.alive = new Int32Array(PLACES);
     this.shown = null; this.track = null;
@@ -145,7 +144,7 @@ class Hunch {
     for (let i = 0; i < PLACES; i++) if (t < hide[i] === hidden) alive[n++] = i;
     for (let i = 0; i < PLACES; i++) {
       if (t < hide[i] === hidden) continue;
-      if (n) { const j = alive[Math.floor(random() * n)]; hide[i] = hide[j]; habit[i] = habit[j]; this.wary[i] = this.wary[j]; }
+      if (n) { const j = alive[Math.floor(random() * n)]; hide[i] = hide[j]; habit[i] = habit[j]; }
       else hide[i] = hidden ? t + HIDE.time * random() : t - HIDE.cool * random();
     }
   }
@@ -163,7 +162,7 @@ class Hunch {
 
   /** 見聞きしたことと食い違う「もしも」を捨て、残ったもので埋める */
   #sift(clue, others) {
-    const { bot, at, hide, wary, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav, alone = bot.opponents.length === 1, heard = bot.alarm && alone;
+    const { bot, at, hide, mark, alive } = this, { t, m, x, y } = bot, { areas } = bot.nav, alone = bot.opponents.length === 1, heard = bot.alarm && alone;
     const scan = bot.scans.get(this.id), shown = scan === this.scan ? null : scan.m ?? -1;
     this.scan = scan;
     if (shown !== null) this.shown = null;
@@ -176,9 +175,7 @@ class Hunch {
     const doubt = rings && this.near() > 0 ? others : 1; // ほかの相手だけで BGM の説明がつく見込み
     let n = 0;
     for (let i = 0; i < PLACES; i++) {
-      const a = areas[at[i]], here = a.m === m;
-      if (here && !bot.alarm && wary[i] && t > BRACE && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time; // 鳴る間もなく隠れた
-      const faint = t < hide[i];
+      const a = areas[at[i]], here = a.m === m, faint = t < hide[i];
       if (heard ? !here || faint : here && !faint && !bot.alarm) continue; // BGM
       if (doubt < 1 && (!here || faint) && bot.random() > doubt) continue;
       if (here) {
@@ -198,7 +195,7 @@ class Hunch {
     const { bot, at, hide, refuge } = this, { t, m, nav, random } = bot, foe = this.#here();
     for (let i = 0; i < PLACES; i++) {
       if (nav.areas[at[i]].m !== m || !which(i)) continue;
-      if (!(this.wary[i] && t > hide[i] + HIDE.cool) && refuge >= 0 && nav.areas[refuge].m !== m && random() < JUMPS) this.#leave(i, refuge, t, foe);
+      if (refuge >= 0 && nav.areas[refuge].m !== m && random() < JUMPS) this.#leave(i, refuge, t, foe);
       else if (t > BRACE && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time;
     }
   }
@@ -211,7 +208,7 @@ class Hunch {
       if (k < n && alive[k] === i) { k++; continue; }
       if (n > 3) {
         const j = alive[Math.floor(random() * n)];
-        at[i] = at[j]; to[i] = to[j]; next[i] = next[j]; due[i] = due[j]; hide[i] = hide[j]; habit[i] = habit[j]; this.wary[i] = this.wary[j]; mark[i] = mark[j];
+        at[i] = at[j]; to[i] = to[j]; next[i] = next[j]; due[i] = due[j]; hide[i] = hide[j]; habit[i] = habit[j]; mark[i] = mark[j];
         if (random() < 0.1) this.#leave(i, at[i], t, foe);
       } else { // 見当が外れた。長く見ていない所のどこか
         let a = from + Math.floor(random() * size);
