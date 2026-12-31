@@ -63,7 +63,7 @@ export class Runner {
     if (enemy) return near && bot.use(ITEM.acid);
     if (bot.alarm) return !this.safe && this.#locate();
     // 開幕は番号順で先頭の一人だけが飛ばし、待ち伏せされるワープ先を増やさない
-    if (this.#sprinting()) return false;
+    if (bot.opponents.length > 1 && this.#sprinting()) return false;
     if (t < HEAD_START + 35_000 && [...bot.friends.keys()].some((id) => id < bot.id)) return false;
     return calm && !ready && !coming && bot.items[ITEM.warp] > 0 && bot.nextScan - t > WARP_MIN_AGE + 10_000 && bot.use(ITEM.drone);
   }
@@ -75,10 +75,10 @@ export class Runner {
     return bot.use(ITEM.pointer);
   }
 
-  /** 相手が複数なら、散り始めるまで足の遅くなるハイディングとドローンの操作を待つ */
+  /** 追う側が散るまで、隠れて足が遅くなるのを避ける */
   #sprinting() {
     const { bot } = this;
-    return bot.opponents.length > 1 && bot.t < HEAD_START + SCATTER;
+    return bot.t < HEAD_START + SCATTER;
   }
 
   /** 飛び先はくじで決まる。離れた所のスキャンが一つでもあれば、ドローンで更新せずに待つ */
