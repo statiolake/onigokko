@@ -297,8 +297,8 @@ export class Bot {
 
   /** ポインターの矢印の向きから、画面の外の相手のいそうな区画を見積もる */
   #aim() {
-    const { pointer } = this.#p, q = this.#game.get(pointer.id), { areas, areaBase } = this.nav;
-    if (q.m !== this.m || this.#game.hidden(q) || this.visible.some((c) => c.id === q.id)) return; // 矢印が出ない
+    const q = this.#game.nearest(this.#p), { areas, areaBase } = this.nav;
+    if (!q || this.visible.some((c) => c.id === q.id)) return; // 矢印が出ない
     const angle = Math.atan2(q.y - this.y, q.x - this.x), last = this.memory.get(q.id);
     let best = Infinity, guess = null;
     for (let i = areaBase[this.m]; i < areaBase[this.m + 1]; i++) {

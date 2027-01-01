@@ -147,6 +147,11 @@ export class Play {
     const alive = this.#alive;
     return alive.includes(this.watch) ? this.watch : this.#after(this.watch); // つかまっていたら次の人
   }
+  /** 同じマップの、隠れていないいちばん近い相手。いなければ undefined */
+  get #nearest() {
+    const gap = (o) => Math.hypot(o.x - this.pos.x, o.y - this.pos.y);
+    return this.#opponents.filter(({ id }) => !this.#flag(id, FLAG.hidden)).map(({ id }) => this.others.get(id)).filter((o) => o?.m === this.pos.m).sort((a, b) => gap(a) - gap(b))[0];
+  }
   get #alive() { return [...this.others.keys()].filter((id) => !this.#flag(id, FLAG.caught)); }
   #after(id) { const alive = this.#alive; return alive.find((other) => other > id) ?? alive[0]; }
   get #stuck() { return this.over || this.me.caught || this.t < this.me.frozenUntil || (this.me.role === "chaser" && this.t < HEAD_START); }
@@ -419,9 +424,8 @@ export class Play {
     for (const [id, o] of this.others) { const s = this.states.get(id); if (o.m === map.id && !(s.flags & FLAG.caught)) add(id, o, s.d, s.mv, false); }
     if (!this.me.caught) add(this.id, this.pos, this.pos.d, this.pos.mv, true);
 
-    let pointer = null;
-    const target = this.me.pointer && this.t < this.me.pointer.until && this.others.get(this.me.pointer.id);
-    if (target && target.m === this.pos.m && !this.#flag(this.me.pointer.id, FLAG.hidden)) pointer = { x: this.pos.x, y: this.pos.y, angle: Math.atan2(target.y - this.pos.y, target.x - this.pos.x) };
+    const target = this.me.pointer && this.t < this.me.pointer.until && this.#nearest;
+    const pointer = target ? { x: this.pos.x, y: this.pos.y, angle: Math.atan2(target.y - this.pos.y, target.x - this.pos.x) } : null;
     this.renderer.draw({ map, actors, focus, now, pointer, fade: this.flash });
     if (this.ui.atlasOpen) this.#drawAtlas(now);
     this.shown = { map, focus };

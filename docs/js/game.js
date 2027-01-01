@@ -98,10 +98,10 @@ export class Game {
     if (!rule) throw new Error(`使えないアイテム ${item}`);
     if (!this.running || p.caught || !(p.items[item] > 0)) return;
     const [find, act, none] = {
-      25: [() => this.#nearest(p), (q) => this.#freeze(p, q), "同じマップに相手がいません。"],
+      25: [() => this.nearest(p), (q) => this.#freeze(p, q), "同じマップに相手がいません。"],
       26: [() => this.#anyone(p, ({ scan }) => scan && !scan.hidden && this.t - scan.t > WARP_MIN_AGE), (q) => this.warp(p, q.scan.m), "ワープできる相手がいません。"],
       28: [() => this.#anyone(p, () => true), (q) => this.#drone(p, q), "相手がいません。"],
-      29: [() => this.#nearest(p), (q) => this.#point(p, q), "同じマップに相手がいません。"],
+      29: [() => this.nearest(p), () => this.#point(p), "同じマップに相手がいません。"],
     }[item], target = find();
     if (!target) return this.#say(p, none);
     p.items[item]--;
@@ -131,7 +131,7 @@ export class Game {
 
   // ---- アイテムの効果 ----
   /** 同じマップのいちばん近い相手。BGM と同じく、隠れている人は数えない */
-  #nearest(p) {
+  nearest(p) {
     const gap = (q) => Math.hypot(q.x - p.x, q.y - p.y);
     return this.opponents(p).filter((q) => q.m === p.m && !this.hidden(q)).reduce((best, q) => (best && gap(best) <= gap(q) ? best : q), null);
   }
@@ -153,9 +153,10 @@ export class Game {
     this.emit(p.id, { type: "scanned", drone: target.id });
     p.bot?.hear("scanned");
   }
-  #point(p, target) {
+  /** 指す相手は決めず、時間だけを持つ。そのつど、いちばん近い相手を指す */
+  #point(p) {
     if (p.pointer && this.t < p.pointer.until) return this.#say(p, "表示中に使っても延長はしませんよ！\n（もちろん、アイテムは一つ消費しました。）");
-    p.pointer = { id: target.id, until: this.t + POINTER_TIME };
+    p.pointer = { until: this.t + POINTER_TIME };
   }
 
   /** マップ m のどこかへ移す */

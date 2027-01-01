@@ -299,12 +299,17 @@ test("スキャナワープの着地点は、マップのあちこちに散ら�
   assert.equal(p.m, 22);
 });
 
-test("ポインターは、同じマップの隠れていないいちばん近い相手を指す", () => {
-  const { g } = setup(["runner", "chaser", "chaser", "chaser"]);
+test("ポインターは、同じマップに隠れていない相手がいなければ減らない", () => {
+  const { g, of } = setup(["runner", "chaser"]);
   run(g, HEAD_START + 100);
-  go(g, 0, 3, 50, 50); go(g, 1, 3, 50, 60); go(g, 2, 3, 50, 54); go(g, 3, 2, 48, 50);
+  go(g, 0, 3, 50, 50); go(g, 1, 2, 48, 50);
   g.use(0, 29);
-  assert.equal(g.get(0).pointer.id, 2);
+  assert.match(of("say").at(-1).text, /相手がいません/);
+  assert.equal(g.get(0).items[29], 3);
+  go(g, 1, 3, 50, 60);
+  g.use(0, 29);
+  assert.ok(g.get(0).pointer.until > g.t);
+  assert.equal(g.get(0).items[29], 2);
 });
 
 test("アシドメールは5秒動きを止める", () => {
