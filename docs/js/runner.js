@@ -88,7 +88,8 @@ export class Runner {
     for (const [id, { m, t: at }] of bot.scans) {
       if (m === null || !bot.opponents.includes(id)) continue;
       if (own.subarray(nav.areaBase[m], nav.areaBase[m + 1]).some((d) => d <= seconds(REFUGE))) continue;
-      if (t - at > WARP_MIN_AGE + 500 && bot.nextScan - t >= 1_000) return { ready: true, coming };
+      // 追う側が一人なら、定時スキャンの目安を過ぎても実際の通知が来るまでは飛び先に使う
+      if (t - at > WARP_MIN_AGE + 500 && (bot.opponents.length === 1 || bot.nextScan - t >= 1_000)) return { ready: true, coming };
       coming = true;
     }
     return { ready: false, coming };
