@@ -1,6 +1,6 @@
-// CPU だけが使う地図。試合の前に距離を全部測っておき、試合中は表を引くだけにする。
+// CPU の道選びと、ワープの着地点に使う地図。試合の前に距離を全部測っておき、試合中は表を引くだけにする。
 // 節 (node) は半マス 1 つ、マス (spot) は 8 半マス四方のまとまり、区画 (area) は探すときのひとまとまり。
-import { DIRS, World, exitsOf } from "./world.js";
+import { DIRS, World, elevatorExit, exitsOf } from "./world.js";
 import { SPEED } from "./rules.js";
 
 const ORTHO = 5, DIAG = 7;
@@ -38,6 +38,7 @@ export class Nav {
     this.#buildSpots();
     this.#buildAreas();
     this.#measure();
+    this.#buildLandings();
     this.seen = new Int32Array(n); // near の作業用
     this.from = new Int32Array(n);
     this.stamp = 0;
@@ -118,6 +119,20 @@ export class Nav {
     this.before = this.spots.map(() => []);
     this.around.forEach((to, a) => { for (const b of to) this.before[b].push(a); });
   }
+
+  /** ワープで着ける節。出発地点から入れて、戻っても来られる所だけにして、閉じ込められたり、だれも追って来られなかったりしないようにする */
+  #buildLandings() {
+    const [m, x, y] = this.world.starts.runner, home = this.nodeNear(m, x, y), queue = [home], open = new Uint8Array(this.size);
+    open[home] = 1;
+    for (const n of queue) {
+      const steps = this.isDoor[n] ? [] : this.beside.subarray(n * 8, n * 8 + 8), links = (this.links.get(n) ?? []).map((l) => l.to);
+      for (const to of [...steps, ...links]) if (to >= 0 && !open[to]) { open[to] = 1; queue.push(to); }
+    }
+    this.landings = this.live.map((nodes) => nodes.filter((n) => open[n] && !this.isDoor[n] && this.dist(n, this.spotOf[home]) < FAR && this.dist(home, this.spotOf[n]) < FAR)); // マスの一部にだけ入れる所は、CPU の道では行けない
+    this.landings[this.world.elevatorMap] = this.landings[elevatorExit(1)[0]]; // 中からは降りられないので、全体マップと同じく 1 階とみなす
+  }
+  /** マップ m の、ワープで着く節をくじで 1 つ */
+  landing(m, random) { const list = this.landings[m]; return list[Math.floor(random() * list.length)]; }
 
   /** 区画 { m, x, y, node, spot }。中心にいちばん近いマスが代表。番号はマップごとに連続する */
   #buildAreas() {

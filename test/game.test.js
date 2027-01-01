@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { World } from "../docs/js/world.js";
-import { Nav } from "../docs/js/nav.js";
+import { FAR, Nav } from "../docs/js/nav.js";
 import { Game } from "../docs/js/game.js";
 import { Bot } from "../docs/js/bot.js";
 import { Pursuit } from "../docs/js/pursuit.js";
@@ -265,7 +265,7 @@ test("アシドメールは、同じマップの隠れていないいちばん�
   assert.equal(g.get(1).items[25], 1);
 });
 
-test("スキャナワープは、飛べる相手のうちのだれかの所へ飛ぶ", () => {
+test("スキャナワープは、飛べる相手のうちのだれかがいたマップへ飛ぶ", () => {
   const maps = new Set();
   for (let seed = 1; seed <= 20; seed++) {
     const { g } = setup(["chaser", "runner", "runner", "runner", "runner"], { seed });
@@ -279,6 +279,24 @@ test("スキャナワープは、飛べる相手のうちのだれかの所へ�
     maps.add(g.get(0).m);
   }
   assert.deepEqual([...maps].sort((a, b) => a - b), [3, 19]);
+});
+
+test("スキャナワープの着地点は、マップのあちこちに散らばり、どこからでも出られる", () => {
+  const { g } = setup(["runner", "chaser"]), p = g.get(0), [hm, hx, hy] = world.starts.runner, home = nav.nodeNear(hm, hx, hy);
+  for (const { id, W, H } of world.maps.filter((m) => m && m.id !== world.elevatorMap)) {
+    const quarters = new Set(), spots = new Set();
+    for (let k = 0; k < 300; k++) {
+      g.warp(p, id);
+      assert.equal(p.m, id);
+      const node = nav.node(id, p.x, p.y);
+      assert.ok(world.standable(world.maps[id], p.x, p.y) && !nav.isDoor[node], `マップ${id} の (${p.x},${p.y})`);
+      quarters.add((p.x * 2 > W) + (p.y * 2 > H) * 2); spots.add(nav.spotOf[node]);
+    }
+    for (const s of spots) assert.ok(nav.dist(nav.spots[s].node, nav.spotOf[home]) < FAR && nav.dist(home, s) < FAR, `マップ${id} の出られない場所`);
+    assert.ok(quarters.size > 1, `マップ${id} の着地点が片寄っている`);
+  }
+  g.warp(p, world.elevatorMap);
+  assert.equal(p.m, 22);
 });
 
 test("ポインターは、同じマップの隠れていないいちばん近い相手を指す", () => {
@@ -303,7 +321,7 @@ test("アシドメールは5秒動きを止める", () => {
 test("強制移動の前に送られた位置は捨て、壊れた位置は例外にする", () => {
   const { g } = setup(["runner", "chaser"]);
   const old = g.get(0).epoch;
-  g.warp(g.get(0), 3, 50, 50);
+  g.warp(g.get(0), 3);
   g.move(0, { epoch: old, m: 2, x: 48, y: 79, d: 2, mv: 0, z: 0 });
   assert.equal(g.get(0).m, 3);
   assert.throws(() => go(g, 0, 3, NaN, 5), /壊れた位置/);

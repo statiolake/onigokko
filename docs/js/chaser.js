@@ -65,7 +65,8 @@ class Hunch {
     this.pull = new Float64Array(PLACES); this.spot = new Int16Array(PLACES); this.end = new Float64Array(PLACES); // BGM を鳴らしている重み、そのときの区画、隠れが切れた時刻
     this.track = null;
     this.seen = false; this.scan = bot.scans.get(id); this.nextScan = bot.nextScan; this.unread = false;
-    this.#restart(this.#here(), 0, 0); // はじめは、すぐ隣から逃げだす
+    const here = this.#here();
+    this.#restart(() => here, 0, 0); // はじめは、すぐ隣から逃げだす
   }
 
   #here() { return this.#areaOf(this.bot.node); }
@@ -94,20 +95,23 @@ class Hunch {
     this.due[i] = a === this.to[i] ? Infinity : t + this.roads.dist[a][b] / PER_SECOND * (t < this.hide[i] ? 1333 : 1000);
   }
 
-  /** 居場所が分かった所からやり直す */
-  #restart(a, t, hiding, from = a) {
+  /** ワープした相手が着いた区画を、くじで 1 つ */
+  #landing() { const { nav, random } = this.bot; return this.#areaOf(nav.landing(this.refuge, random)); }
+
+  /** 居場所が分かった所からやり直す。where: 区画を 1 つ返す */
+  #restart(where, t, hiding, from) {
     const foe = this.#here();
     for (let i = 0; i < PLACES; i++) {
       if (!this.habit[i] && t > BRACE && t > this.hide[i] + HIDE.cool && this.bot.random() < hiding) this.hide[i] = t + HIDE.time;
-      this.#leave(i, a, t, foe, -1, from);
+      this.#leave(i, where(), t, foe, -1, from);
     }
   }
 
-  /** exposure: 自分が最後にスキャンされた節。相手がワープしたなら、そこにいる */
+  /** exposure: 自分が最後にスキャンされた節。相手がワープしたなら、そのマップのどこかにいる */
   update(exposure, exposed) {
     const { bot } = this;
     const droned = exposed !== bot.exposed && bot.nextScan === this.nextScan && bot.opponents.length === 1;
-    this.refuge = exposure !== null && bot.t - exposed > WARP_MIN_AGE + 500 ? this.#areaOf(exposure) : -1; // 相手がいま、スキャナワープで飛べる所
+    this.refuge = exposure !== null && bot.t - exposed > WARP_MIN_AGE + 500 ? bot.nav.mapOf[exposure] : -1; // 相手がいま、スキャナワープで飛べるマップ
     if (bot.visible.some((c) => c.id === this.id)) {
       if (!this.seen || bot.t > this.track.t + 2_000) this.track = { t: bot.t, last: this.seen ? this.track.area : undefined, area: this.#areaOf(bot.memory.get(this.id).node) };
       this.seen = true;
@@ -118,11 +122,12 @@ class Hunch {
     const clue = bot.memory.get(this.id);
     if (this.seen) {
       this.seen = false;
-      const area = clue.warped && this.refuge >= 0 ? this.refuge : clue.node === undefined ? this.track.area : this.#areaOf(clue.node); // 見失ってすぐスキャンを読むと、手がかりはマップだけになる
-      if (area >= 0) this.#restart(area, clue.t, clue.warped ? 0 : HIDE_WHEN_LOST, clue.warped ? undefined : this.track.last ?? this.track.area);
+      const jumped = clue.warped && this.refuge >= 0, area = clue.node === undefined ? this.track.area : this.#areaOf(clue.node); // 見失ってすぐスキャンを読むと、手がかりはマップだけになる
+      if (jumped) this.#restart(() => this.#landing(), clue.t, 0);
+      else if (area >= 0) this.#restart(() => area, clue.t, clue.warped ? 0 : HIDE_WHEN_LOST, clue.warped ? undefined : this.track.last ?? this.track.area);
     }
     this.#walk();
-    if (droned && this.refuge >= 0 && bot.t < this.cameAt + 4_000) for (let i = 0; i < PLACES; i++) if (bot.random() < 0.85) this.#leave(i, this.refuge, bot.t, this.#here()); // 入ったとたんにドローンが来た。いま飛んだ相手が、次の逃げ道を用意している
+    if (droned && this.refuge >= 0 && bot.t < this.cameAt + 4_000) for (let i = 0; i < PLACES; i++) if (bot.random() < 0.85) this.#leave(i, this.#landing(), bot.t, this.#here()); // 入ったとたんにドローンが来た。いま飛んだ相手が、次の逃げ道を用意している
     this.#sift(clue);
   }
 
@@ -237,7 +242,7 @@ class Hunch {
     const { bot, at, hide, refuge } = this, { t, m, nav, random } = bot, foe = this.#here();
     for (let i = 0; i < PLACES; i++) {
       if (nav.areas[at[i]].m !== m || !which(i)) continue;
-      if (refuge >= 0 && nav.areas[refuge].m !== m && random() < JUMPS) this.#leave(i, refuge, t, foe);
+      if (refuge >= 0 && refuge !== m && random() < JUMPS) this.#leave(i, this.#landing(), t, foe);
       else if (t > BRACE && t > hide[i] + HIDE.cool) hide[i] = t + HIDE.time;
     }
   }

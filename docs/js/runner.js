@@ -47,7 +47,7 @@ export class Runner {
     if (!bot.stuck) this.#run();
   }
 
-  /** 追う側が 30 秒以上前にいた所へ飛ぶワープを、いつでも使える逃げ道として用意しておき、追う側が来たら使う */
+  /** 追う側が 30 秒以上前にいたマップへ飛ぶワープを、いつでも使える逃げ道として用意しておき、追う側が来たら使う */
   #items() {
     const { bot } = this, { t, level } = bot, enemy = bot.visible[0], gap = enemy ? far(bot, enemy) : Infinity;
     if (!level.sharp) return gap < 14 && bot.use(ITEM.acid);

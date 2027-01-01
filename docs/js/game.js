@@ -99,7 +99,7 @@ export class Game {
     if (!this.running || p.caught || !(p.items[item] > 0)) return;
     const [find, act, none] = {
       25: [() => this.#nearest(p), (q) => this.#freeze(p, q), "同じマップに相手がいません。"],
-      26: [() => this.#anyone(p, ({ scan }) => scan && !scan.hidden && this.t - scan.t > WARP_MIN_AGE), (q) => this.warp(p, q.scan.m, q.scan.x, q.scan.y), "ワープできる相手がいません。"],
+      26: [() => this.#anyone(p, ({ scan }) => scan && !scan.hidden && this.t - scan.t > WARP_MIN_AGE), (q) => this.warp(p, q.scan.m), "ワープできる相手がいません。"],
       28: [() => this.#anyone(p, () => true), (q) => this.#drone(p, q), "相手がいません。"],
       29: [() => this.#nearest(p), (q) => this.#point(p, q), "同じマップに相手がいません。"],
     }[item], target = find();
@@ -158,9 +158,10 @@ export class Game {
     p.pointer = { id: target.id, until: this.t + POINTER_TIME };
   }
 
-  warp(p, m, x, y) {
-    [p.x, p.y] = this.world.nearestStandable(m, Math.round(x), Math.round(y));
-    p.m = m;
+  /** マップ m のどこかへ移す */
+  warp(p, m) {
+    const { map, x, y } = this.nav.place(this.nav.landing(m, this.random));
+    Object.assign(p, { m: map, x, y });
     this.#place(p, true);
   }
 
