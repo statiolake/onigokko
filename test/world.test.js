@@ -48,3 +48,12 @@ test("道順は 1 歩ずつ canStep を満たし、長さは距離の表と合�
   }
   assert.ok(kinds.has("ride") && kinds.has("warp"), "島国へは船に乗るはず");
 });
+
+test("扉の先は行き止まりではなく、扉を踏まずに歩いて出られる", () => {
+  for (const m of world.maps.filter(Boolean)) for (const e of m.events) {
+    if (!e.door) continue;
+    const open = new Set([nav.node(...e.door)]);
+    for (const n of open) for (const to of nav.beside.subarray(n * 8, n * 8 + 8)) if (to >= 0 && !nav.isDoor[to] && open.size < 100) open.add(to);
+    assert.ok(open.size >= 100, `${m.name} から ${world.maps[e.door[0]].name} の ${e.door.slice(1)}`);
+  }
+});
