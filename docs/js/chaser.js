@@ -1,5 +1,5 @@
 // 追う側の作戦。知れることとできることは、bot.js の Bot が全部。
-import { HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
+import { ITEMS, HEAD_START, HIDE, WARP_MIN_AGE } from "./rules.js";
 import { FAR, PER_SECOND } from "./nav.js";
 import { HORIZON, TURN } from "./pursuit.js";
 import { DASH_GAIN, ITEM, far, seconds } from "./bot.js";
@@ -64,6 +64,7 @@ class Hunch {
     this.alive = new Int32Array(PLACES);
     this.pull = new Float64Array(PLACES); this.spot = new Int16Array(PLACES); this.end = new Float64Array(PLACES); // BGM を鳴らしている重み、そのときの区画、隠れが切れた時刻
     this.track = null;
+    this.jumps = 0; // 目の前から扉を通らずに消えた回数
     this.seen = false; this.scan = bot.scans.get(id); this.nextScan = bot.nextScan; this.unread = false;
     const here = this.#here();
     this.#restart(() => here, 0, 0); // はじめは、すぐ隣から逃げだす
@@ -122,6 +123,7 @@ class Hunch {
     const clue = bot.memory.get(this.id);
     if (this.seen) {
       this.seen = false;
+      if (clue.warped) this.jumps++;
       const jumped = clue.warped && this.refuge >= 0, area = clue.node === undefined ? this.track.area : this.#areaOf(clue.node); // 見失ってすぐスキャンを読むと、手がかりはマップだけになる
       if (jumped) this.#restart(() => this.#landing(), clue.t, 0);
       else if (area >= 0) this.#restart(() => area, clue.t, clue.warped ? 0 : HIDE_WHEN_LOST, clue.warped ? undefined : this.track.last ?? this.track.area);
@@ -419,7 +421,9 @@ export class Chaser {
   /** 一対一で、相手がワープで別のマップへ逃げられそうなら、足止めを取っておく。 */
   #canFlee() {
     const { bot, mind } = this;
-    return bot.level.sharp && !bot.friends.size && mind.hunches.size === 1 && mind.exposure !== null && bot.nav.mapOf[mind.exposure] !== bot.m && bot.t - bot.exposed > WARP_MIN_AGE;
+    if (!bot.level.sharp || bot.friends.size || mind.hunches.size !== 1) return false;
+    const [foe] = mind.hunches.values();
+    return foe.jumps < ITEMS[ITEM.warp].count && mind.exposure !== null && bot.nav.mapOf[mind.exposure] !== bot.m && bot.t - bot.exposed > WARP_MIN_AGE;
   }
 
   #items() {
