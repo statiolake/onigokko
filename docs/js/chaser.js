@@ -367,7 +367,7 @@ export class Chaser {
       bot.go();
       return true;
     }
-    if (bot.alarm) bot.use(ITEM.acid); // 相手が隠れる前に足を止める
+    if (bot.alarm && !this.#canFlee()) bot.use(ITEM.acid); // 相手が隠れる前に足を止める
     if (!bot.moving) {
       const { areas, areaBase } = bot.nav;
       const middle = Math.floor((areaBase[this.port] + areaBase[this.port + 1]) / 2);
@@ -416,12 +416,18 @@ export class Chaser {
     list.forEach((h, i) => h.summon(doubts[i] / any));
   }
 
+  /** 一対一で、相手がワープで別のマップへ逃げられそうなら、足止めを取っておく。 */
+  #canFlee() {
+    const { bot, mind } = this;
+    return bot.level.sharp && !bot.friends.size && mind.hunches.size === 1 && mind.exposure !== null && bot.nav.mapOf[mind.exposure] !== bot.m && bot.t - bot.exposed > WARP_MIN_AGE;
+  }
+
   #items() {
     const { bot, mind } = this, { t, level } = bot, prey = bot.visible[0];
     if (prey) {
       if (prey.hidden || t < prey.frozenUntil) return false;
       const gap = far(bot, prey);
-      return gap > 8 && gap < (level.sharp ? 55 : 40) && bot.use(ITEM.acid);
+      return !this.#canFlee() && gap > 8 && gap < (level.sharp ? 55 : 40) && bot.use(ITEM.acid);
     }
     const about = bot.opponents.map((id) => {
       const scan = bot.scans.get(id), clue = bot.memory.get(id);
