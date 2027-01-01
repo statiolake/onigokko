@@ -423,9 +423,18 @@ export class Chaser {
       return { id, scan, age: scan ? t - scan.t : Infinity, stale: clue ? t - clue.t : Infinity };
     });
     // 飛び先もドローンの相手もくじ。有力な候補が一つでもあれば試す
-    const jumps = about.filter(({ scan, age }) => scan && scan.m !== null && age > WARP_MIN_AGE + 1_000);
+    // 残数が減らなければ、その時点で使えたはずの記録はもう当てにしない。
+    if (this.warpCount === bot.items[ITEM.warp]) {
+      this.failedAt = t;
+      this.warpCount = null;
+    }
+    const jumps = about.filter(({ scan, age }) => scan && scan.m !== null && age > WARP_MIN_AGE + 1_000 && (this.failedAt === undefined || scan.t + WARP_MIN_AGE > this.failedAt));
     const farAway = jumps.some(({ scan, age, stale }) => stale >= age - 3_000 && scan.m !== bot.m && this.#to(scan.m) > seconds(8));
-    if (!bot.alarm && farAway) return bot.use(ITEM.warp);
+    if (!bot.alarm && farAway) {
+      if (!bot.use(ITEM.warp)) return false;
+      this.warpCount = bot.items[ITEM.warp];
+      return true;
+    }
     if (!level.sharp) return about.every((a) => a.stale > 12_000) && bot.use(ITEM.drone);
     if (bot.alarm) return !bot.pointing && bot.use(ITEM.pointer);
     // 残りのドローンを、残り時間に割り振る
