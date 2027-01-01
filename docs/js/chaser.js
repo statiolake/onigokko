@@ -457,7 +457,20 @@ export class Chaser {
 
   #chase() {
     const prey = this.bot.visible[0];
-    if (prey) this.#hound(prey); else this.#hunt();
+    if (prey) {
+      this.sighting = !prey.mv ? prey : null;
+      this.#hound(prey);
+      return;
+    }
+    // 止まっていた相手が回り道で視界から外れたら、最後に見た場所を確かめる。
+    const seen = this.sighting, bot = this.bot;
+    if (seen && bot.t - seen.t < 15_000 && bot.opponents.includes(seen.id) && !bot.sees(seen) && !bot.memory.get(seen.id)?.warped) {
+      bot.go(seen.spot);
+      bot.plan = "見失った場所へ";
+      return;
+    }
+    this.sighting = null;
+    this.#hunt();
   }
 
   /** 見えている相手を追う。どう逃げても早く捕まる場所があれば先回りし、なければまっすぐ詰める */
